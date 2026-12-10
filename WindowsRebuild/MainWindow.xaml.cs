@@ -17,15 +17,21 @@ Vector3D Mul(Vector3D v)=>new(a[0,0]*v.X+a[0,1]*v.Y+a[0,2]*v.Z,a[1,0]*v.X+a[1,1]
 Vector3D Power(Vector3D v,Vector3D exclude){for(int j=0;j<60;j++){v=Mul(v);v-=exclude*Vector3D.DotProduct(v,exclude);if(v.LengthSquared<1e-20)break;v.Normalize();}return v;}
 var up=Power(new Vector3D(1,.73,.41),new Vector3D());var side=Power(new Vector3D(.31,1,.57),up);if(up.LengthSquared<.9||side.LengthSquared<.9){Status.Text="Auto Align unavailable";return;}
 var front=Vector3D.CrossProduct(side,up);front.Normalize();
-double lo=double.MaxValue,hi=double.MinValue;for(int i=0;i<p.Count;i+=step){double h=Vector3D.DotProduct((Vector3D)p[i]-mean,up);lo=Math.Min(lo,h);hi=Math.Max(hi,h);}
-double Width(bool upper){double l=double.MaxValue,r=double.MinValue;for(int i=0;i<p.Count;i+=step){var d=(Vector3D)p[i]-mean;double h=(Vector3D.DotProduct(d,up)-lo)/(hi-lo);if(upper?h>.83:h<.17){double x=Vector3D.DotProduct(d,side);l=Math.Min(l,x);r=Math.Max(r,x);}}return r-l;}
-if(Width(true)>Width(false))up=-up;
+var samples=new System.Collections.Generic.List<Vector3D>();for(int i=0;i<p.Count;i+=step)samples.Add((Vector3D)p[i]-mean);
+double Quant(double[] x,double f){Array.Sort(x);return x[(int)((x.Length-1)*f)];}
+double[] Heights()=>samples.ConvertAll(d=>Vector3D.DotProduct(d,up)).ToArray();
+double lo=Quant(Heights(),.01),hi=Quant(Heights(),.99);
+if(hi-lo<1e-8){Status.Text="Auto Align unavailable";return;}
+double EndCount(bool upper){int count=0;foreach(var d in samples){double h=(Vector3D.DotProduct(d,up)-lo)/(hi-lo);if(upper?h>.85:h<.15)count++;}return count;}
+if(EndCount(true)<EndCount(false))up=-up;
+lo=Quant(Heights(),.01);hi=Quant(Heights(),.99);
 front=Vector3D.CrossProduct(side,up);front.Normalize();
-double skew=0;int count=0;for(int i=0;i<p.Count;i+=step){var d=(Vector3D)p[i]-mean;double h=Vector3D.DotProduct(d,up);if(h>0){double f=Vector3D.DotProduct(d,front);skew+=f*f*f;count++;}}
-if(skew<0){front=-front;side=-side;}
+double Profile(double low,double high){var values=new System.Collections.Generic.List<double>();foreach(var d in samples){double h=(Vector3D.DotProduct(d,up)-lo)/(hi-lo);if(h>=low&&h<=high)values.Add(Vector3D.DotProduct(d,front));}return values.Count>0?Quant(values.ToArray(),.5):0;}
+double faceOffset=Profile(.90,1.02)-Profile(.68,.78);
+if(faceOffset<0){front=-front;side=-side;}
 var m=new Matrix3D(side.X,-front.X,up.X,0,side.Y,-front.Y,up.Y,0,side.Z,-front.Z,up.Z,0,0,0,0,1);
 var center=(Vector3D)scanCenter;var shift=center-m.Transform(center);m.OffsetX=shift.X;m.OffsetY=shift.Y;m.OffsetZ=shift.Z;
-var t=new MatrixTransform3D(m);t.Freeze();foreach(var visual in scanVisuals)visual.Transform=t;Status.Text="Auto Align (experimental) | verify anatomical direction";
+var t=new MatrixTransform3D(m);t.Freeze();foreach(var visual in scanVisuals)visual.Transform=t;Status.Text="Auto Align (experimental head/torso profile) | verify anatomical direction";
 }
 void ApplyOrientation(){if(!scanLoaded)return;var t=new RotateTransform3D(new QuaternionRotation3D(orientation),scanCenter);t.Freeze();foreach(var visual in scanVisuals)if(visual!=null)visual.Transform=t;Status.Text="Scan orientation updated | original file unchanged";}
 }
