@@ -1,9 +1,20 @@
 using System; using System.IO; using System.Windows; using System.Windows.Controls; using System.Windows.Media; using System.Windows.Media.Media3D;
 namespace OrthoDesign;
 public partial class MainWindow : Window {
+ int expandedView=-1;
  readonly ModelVisual3D[] scanVisuals=new ModelVisual3D[4]; Point3D scanCenter; Quaternion orientation=Quaternion.Identity; bool scanLoaded; 
  readonly Viewport3D[] ports=new Viewport3D[4]; readonly TextBlock[] viewLabels=new TextBlock[4]; readonly Vector3D[] directions={new(1,-1,1),new(0,0,1),new(0,-1,0),new(1,0,0)};
- public MainWindow(){InitializeComponent(); string[] names={"Perspective","Top","Front","Lateral"}; for(int i=0;i<4;i++){var panel=new DockPanel{Background=Brushes.WhiteSmoke,Margin=new Thickness(2)}; var label=new TextBlock{Text=names[i],Background=Brushes.LightGray,Padding=new Thickness(5)}; viewLabels[i]=label; if(i==0){DockPanel.SetDock(label,Dock.Top);panel.Children.Add(label);}else{int index=i; var header=new DockPanel(); var toggle=new Button{Content="▾",Width=24}; DockPanel.SetDock(toggle,Dock.Right);header.Children.Add(toggle);header.Children.Add(label); var menu=new ContextMenu(); string[] choices=i==1?new[]{"Top","Bottom"}:i==2?new[]{"Front","Back"}:new[]{"Lateral","Left","Right"}; foreach(string choice in choices){var item=new MenuItem{Header=choice};item.Click+=(sender,args)=>SetView(index,choice);menu.Items.Add(item);}toggle.Click+=(sender,args)=>{menu.PlacementTarget=toggle;menu.IsOpen=true;};DockPanel.SetDock(header,Dock.Top);panel.Children.Add(header);}ports[i]=new Viewport3D();panel.Children.Add(ports[i]);Grid.SetRow(panel,i/2);Grid.SetColumn(panel,i%2);Views.Children.Add(panel);}}
+ public MainWindow(){InitializeComponent(); string[] names={"Perspective","Top","Front","Lateral"}; for(int i=0;i<4;i++){var panel=new DockPanel{Background=Brushes.WhiteSmoke,Margin=new Thickness(2)}; var label=new TextBlock{Text=names[i],Background=Brushes.LightGray,Padding=new Thickness(5)}; viewLabels[i]=label; int viewIndex=i; label.MouseLeftButtonDown+=(sender,args)=>{if(args.ClickCount==2){ToggleView(viewIndex);args.Handled=true;}}; if(i==0){DockPanel.SetDock(label,Dock.Top);panel.Children.Add(label);}else{int index=i; var header=new DockPanel(); var toggle=new Button{Content="▾",Width=24}; DockPanel.SetDock(toggle,Dock.Right);header.Children.Add(toggle);header.Children.Add(label); var menu=new ContextMenu(); string[] choices=i==1?new[]{"Top","Bottom"}:i==2?new[]{"Front","Back"}:new[]{"Lateral","Left","Right"}; foreach(string choice in choices){var item=new MenuItem{Header=choice};item.Click+=(sender,args)=>SetView(index,choice);menu.Items.Add(item);}toggle.Click+=(sender,args)=>{menu.PlacementTarget=toggle;menu.IsOpen=true;};DockPanel.SetDock(header,Dock.Top);panel.Children.Add(header);}ports[i]=new Viewport3D();ports[i].MouseLeftButtonDown+=(sender,args)=>{if(args.ClickCount==2){ToggleView(viewIndex);args.Handled=true;}};panel.Children.Add(ports[i]);Grid.SetRow(panel,i/2);Grid.SetColumn(panel,i%2);Views.Children.Add(panel);}}
+ void ToggleView(int index){
+ expandedView=expandedView==index?-1:index;
+ for(int j=0;j<4;j++){
+ var panel=(DockPanel)Views.Children[j];
+ bool full=expandedView==j;
+ panel.Visibility=expandedView<0||full?Visibility.Visible:Visibility.Collapsed;
+ Grid.SetRow(panel,full?0:j/2);Grid.SetColumn(panel,full?0:j%2);
+ Grid.SetRowSpan(panel,full?2:1);Grid.SetColumnSpan(panel,full?2:1);
+ }
+ }
  Vector3D ViewUp(int i)=>i==1?new Vector3D(0,directions[i].Z>0?1:-1,0):new Vector3D(0,0,1);
  void SetView(int i,string name){directions[i]=name switch{"Top"=>new Vector3D(0,0,1),"Bottom"=>new Vector3D(0,0,-1),"Front"=>new Vector3D(0,-1,0),"Back"=>new Vector3D(0,1,0),"Left"=>new Vector3D(-1,0,0),_=>new Vector3D(1,0,0)};viewLabels[i].Text=name;if(ports[i].Camera is OrthographicCamera camera){double distance=camera.LookDirection.Length;var target=camera.Position+camera.LookDirection;var dir=directions[i];camera.Position=target+dir*distance;camera.LookDirection=-dir*distance;camera.UpDirection=ViewUp(i);}}
  void Exit(object s,RoutedEventArgs e)=>Close();
