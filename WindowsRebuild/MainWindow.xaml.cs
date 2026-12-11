@@ -38,7 +38,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  void Lines(Brush brush, System.Collections.Generic.List<(Point3D,Point3D)> lines,double width){
  var mesh=new MeshGeometry3D();foreach(var (a,b) in lines){var d=b-a;d.Normalize();var normal=Vector3D.CrossProduct(u,v);var w=Vector3D.CrossProduct(normal,d)*width;int n=mesh.Positions.Count;mesh.Positions.Add(a-w);mesh.Positions.Add(b-w);mesh.Positions.Add(b+w);mesh.Positions.Add(a+w);foreach(int k in new[]{0,1,2,0,2,3})mesh.TriangleIndices.Add(n+k);}
  var mat=new EmissiveMaterial(brush);group.Children.Add(new GeometryModel3D(mesh,mat){BackMaterial=mat});}
- if(gridVisible){var lines=new System.Collections.Generic.List<(Point3D,Point3D)>();for(int j=-count;j<=count;j++){if(j==0&&axesVisible)continue;double t=j*gridStep;lines.Add((scanCenter+u*t-v*radius,scanCenter+u*t+v*radius));lines.Add((scanCenter+v*t-u*radius,scanCenter+v*t+u*radius));}Lines(new SolidColorBrush(Color.FromArgb(100,128,128,128)),lines,gridStep*.012);}
+ if(gridVisible){var lines=new System.Collections.Generic.List<(Point3D,Point3D)>();for(int j=-count;j<=count;j++){if(j==0&&axesVisible)continue;double t=j*gridStep;lines.Add((scanCenter+u*t-v*radius,scanCenter+u*t+v*radius));lines.Add((scanCenter+v*t-u*radius,scanCenter+v*t+u*radius));}var bg=((DockPanel)Views.Children[i]).Background; Color color=bg is SolidColorBrush sb?sb.Color:bg is GradientBrush gb && gb.GradientStops.Count>0?gb.GradientStops[gb.GradientStops.Count/2].Color:Colors.White; Lines(.2126*color.R+.7152*color.G+.0722*color.B<140?Brushes.White:Brushes.Black,lines,gridStep*.012);}
  if(axesVisible){Lines(i==3?Brushes.Green:Brushes.Red,new(){(scanCenter-u*radius,scanCenter+u*radius)},gridStep*.035);Lines(i<2?Brushes.Green:Brushes.DodgerBlue,new(){(scanCenter-v*radius,scanCenter+v*radius)},gridStep*.035);}
  group.Freeze();grids[i]=new ModelVisual3D{Content=group};port.Children.Insert(0,grids[i]);
  }
@@ -52,13 +52,10 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  port.MouseDown+=(o,e)=>{if(e.StylusDevice!=null)return;if(e.ChangedButton==System.Windows.Input.MouseButton.Middle||e.ChangedButton==System.Windows.Input.MouseButton.Right||e.ChangedButton==System.Windows.Input.MouseButton.Left){last=e.GetPosition(port);dragging=true;orbit=i==0&&e.ChangedButton!=System.Windows.Input.MouseButton.Middle;port.CaptureMouse();}};
  port.MouseMove+=(o,e)=>{if(!dragging)return;var p=e.GetPosition(port);Move(p.X-last.X,p.Y-last.Y,orbit);last=p;};
  port.MouseUp+=(o,e)=>{dragging=false;port.ReleaseMouseCapture();};port.LostMouseCapture+=(o,e)=>dragging=false;
- var touches=new System.Collections.Generic.Dictionary<int,Point>();
- double Span(){if(touches.Count!=2)return 0;var it=touches.Values.GetEnumerator();it.MoveNext();var a=it.Current;it.MoveNext();return (a-it.Current).Length;}
- port.IsManipulationEnabled=false;panel.IsManipulationEnabled=false;
- port.PreviewTouchDown+=(o,e)=>{touches[e.TouchDevice.Id]=e.GetTouchPoint(port).Position;e.TouchDevice.Capture(port);e.Handled=true;};
- port.PreviewTouchMove+=(o,e)=>{int id=e.TouchDevice.Id;if(!touches.TryGetValue(id,out var previous))return;var next=e.GetTouchPoint(port).Position;double before=Span();touches[id]=next;double after=Span();var delta=next-previous;if(touches.Count==2){if(before>2&&after>2)Zoom(Math.Clamp(Math.Pow(before/after,1.8),.5,2));Move(delta.X*.5,delta.Y*.5,false);}else if(touches.Count==1)Move(delta.X,delta.Y,i==0);e.Handled=true;};
- port.PreviewTouchUp+=(o,e)=>{touches.Remove(e.TouchDevice.Id);e.TouchDevice.Capture(null);e.Handled=true;};
- port.LostTouchCapture+=(o,e)=>touches.Remove(e.TouchDevice.Id);
+ panel.IsManipulationEnabled=true;
+ panel.ManipulationStarting+=(o,e)=>{e.ManipulationContainer=panel;e.Mode=System.Windows.Input.ManipulationModes.Scale|System.Windows.Input.ManipulationModes.Translate;e.Handled=true;};
+ panel.ManipulationDelta+=(o,e)=>{var d=e.DeltaManipulation;int count=0;foreach(var manipulator in e.Manipulators)count++;if(count>=2){double scale=Math.Sqrt(d.Scale.X*d.Scale.Y);if(double.IsFinite(scale)&&scale>0)Zoom(Math.Clamp(Math.Pow(1/scale,2.2),.25,4));}else if(count==1)Move(d.Translation.X,d.Translation.Y,i==0);e.Handled=true;};
+ panel.ManipulationInertiaStarting+=(o,e)=>{e.Cancel();e.Handled=true;};
  }
  void ToggleView(int index){
  expandedView=expandedView==index?-1:index;
@@ -82,7 +79,7 @@ Brush bg=solid;
 if(name=="Cream"){var gradient=new LinearGradientBrush(Color.FromRgb(255,248,231),Color.FromRgb(210,190,157),90);gradient.Freeze();bg=gradient;}
 Brush fg= (0.2126*color.R+0.7152*color.G+0.0722*color.B)<140?Brushes.White:Brushes.Black;
 switch(item.Tag as string){
-case "Viewport Background":foreach(DockPanel p in Views.Children)p.Background=bg;break;
+case "Viewport Background":foreach(DockPanel p in Views.Children)p.Background=bg;UpdateGrids();break;
 case "Scan":scanBrush=solid;if(scanLoaded)RefreshDisplay();break;
 case "Surface":surfaceBrush=solid;break;
 default:
@@ -117,7 +114,7 @@ double Profile(double low,double high){var values=new System.Collections.Generic
 double faceOffset=Profile(.90,1.02)-Profile(.68,.78);
 if(faceOffset<0){front=-front;side=-side;}
 var m=new Matrix3D(side.X,-front.X,up.X,0,side.Y,-front.Y,up.Y,0,side.Z,-front.Z,up.Z,0,0,0,0,1);
-var center=(Vector3D)scanCenter;var shift=center-m.Transform(center);m.OffsetX=shift.X;m.OffsetY=shift.Y;m.OffsetZ=shift.Z;
+var bounds=Rect3D.Empty;foreach(var point in p)bounds.Union(m.Transform(point));var alignedCenter=new Point3D(bounds.X+bounds.SizeX/2,bounds.Y+bounds.SizeY/2,bounds.Z+bounds.SizeZ/2);var shift=scanCenter-alignedCenter;m.OffsetX=shift.X;m.OffsetY=shift.Y;m.OffsetZ=shift.Z;
 var t=new MatrixTransform3D(m);t.Freeze();foreach(var visual in scanVisuals)visual.Transform=t;Status.Text="Auto Align (experimental head/torso profile) | verify anatomical direction";
 }
 void ApplyOrientation(){if(!scanLoaded)return;var t=new RotateTransform3D(new QuaternionRotation3D(orientation),scanCenter);t.Freeze();foreach(var visual in scanVisuals)if(visual!=null)visual.Transform=t;Status.Text="Scan orientation updated | original file unchanged";}
