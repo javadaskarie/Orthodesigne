@@ -16,7 +16,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  int expandedView=-1; Brush scanBrush=Brushes.LightGray; Brush surfaceBrush=Brushes.LightGray;
  readonly ModelVisual3D[] scanVisuals=new ModelVisual3D[4]; Point3D scanCenter; Quaternion orientation=Quaternion.Identity; bool scanLoaded; 
  readonly Viewport3D[] ports=new Viewport3D[4]; readonly TextBlock[] viewLabels=new TextBlock[4]; readonly Vector3D[] directions={new(1,-1,1),new(0,0,1),new(0,-1,0),new(1,0,0)};
- public MainWindow(){InitializeComponent(); string[] names={"Perspective","Top","Front","Lateral"}; for(int i=0;i<4;i++){var panel=new DockPanel{Background=Brushes.WhiteSmoke,Margin=new Thickness(2)}; var label=new TextBlock{Text=names[i],Background=Brushes.LightGray,Padding=new Thickness(5)}; viewLabels[i]=label; int viewIndex=i; label.MouseLeftButtonDown+=(sender,args)=>{if(args.ClickCount==2){ToggleView(viewIndex);args.Handled=true;}}; if(i==0){DockPanel.SetDock(label,Dock.Top);panel.Children.Add(label);}else{int index=i; var header=new DockPanel(); var toggle=new Button{Content="▾",Width=24}; DockPanel.SetDock(toggle,Dock.Right);header.Children.Add(toggle);header.Children.Add(label); var menu=new ContextMenu(); string[] choices=i==1?new[]{"Top","Bottom"}:i==2?new[]{"Front","Back"}:new[]{"Lateral","Left","Right"}; foreach(string choice in choices){var item=new MenuItem{Header=choice};item.Click+=(sender,args)=>SetView(index,choice);menu.Items.Add(item);}toggle.Click+=(sender,args)=>{menu.PlacementTarget=toggle;menu.IsOpen=true;};DockPanel.SetDock(header,Dock.Top);panel.Children.Add(header);}ports[i]=new Viewport3D();ports[i].MouseLeftButtonDown+=(sender,args)=>{if(args.ClickCount==2){ToggleView(viewIndex);args.Handled=true;}};panel.Children.Add(ports[i]); WireNavigation(panel,viewIndex);Grid.SetRow(panel,i/2);Grid.SetColumn(panel,i%2);Views.Children.Add(panel);}}
+ public MainWindow(){InitializeComponent(); string[] names={"Perspective","Top","Front","Lateral"}; for(int i=0;i<4;i++){var panel=new DockPanel{Background=Brushes.WhiteSmoke,Margin=new Thickness(2)}; var label=new TextBlock{Text=names[i],Background=(Brush)Resources["ChromeFace"],Padding=new Thickness(5)}; viewLabels[i]=label; int viewIndex=i; label.MouseLeftButtonDown+=(sender,args)=>{if(args.ClickCount==2){ToggleView(viewIndex);args.Handled=true;}}; if(i==0){DockPanel.SetDock(label,Dock.Top);panel.Children.Add(label);}else{int index=i; var header=new DockPanel(); var toggle=new Button{Content="▾",Width=24}; DockPanel.SetDock(toggle,Dock.Right);header.Children.Add(toggle);header.Children.Add(label); var menu=new ContextMenu(); string[] choices=i==1?new[]{"Top","Bottom"}:i==2?new[]{"Front","Back"}:new[]{"Lateral","Left","Right"}; foreach(string choice in choices){var item=new MenuItem{Header=choice};item.Click+=(sender,args)=>SetView(index,choice);menu.Items.Add(item);}toggle.Click+=(sender,args)=>{menu.PlacementTarget=toggle;menu.IsOpen=true;};DockPanel.SetDock(header,Dock.Top);panel.Children.Add(header);}ports[i]=new Viewport3D();ports[i].MouseLeftButtonDown+=(sender,args)=>{if(args.ClickCount==2){ToggleView(viewIndex);args.Handled=true;}};panel.Children.Add(ports[i]); WireNavigation(panel,viewIndex);Grid.SetRow(panel,i/2);Grid.SetColumn(panel,i%2);Views.Children.Add(panel);}}
  void WireNavigation(DockPanel panel,int i){
  var port=ports[i]; Point last=new Point(); bool dragging=false, orbit=false;
  panel.PreviewMouseLeftButtonDown+=(o,e)=>{if(e.ClickCount==2 && !(e.OriginalSource is System.Windows.Controls.Primitives.ButtonBase)){ToggleView(i);e.Handled=true;}};
@@ -59,7 +59,16 @@ switch(item.Tag as string){
 case "Viewport Background":foreach(DockPanel p in Views.Children)p.Background=bg;break;
 case "Scan":scanBrush=solid;if(scanLoaded)RefreshDisplay();break;
 case "Surface":surfaceBrush=solid;break;
-default:Background=bg;foreach(var t in viewLabels){t.Background=bg;t.Foreground=fg;}if(Content is DockPanel root)foreach(UIElement child in root.Children){if(child==Views)continue;if(child is Control control){control.Background=bg;control.Foreground=fg;}else if(child is Panel panel){panel.Background=bg;System.Windows.Documents.TextElement.SetForeground(panel,fg);}}break;
+default:
+Color Mix(Color a,Color b,double t)=>Color.FromRgb((byte)(a.R+(b.R-a.R)*t),(byte)(a.G+(b.G-a.G)*t),(byte)(a.B+(b.B-a.B)*t));
+var light=Mix(color,Colors.White,.20);var dark=Mix(color,Colors.Black,.15);
+var face=new LinearGradientBrush(light,dark,90);face.Freeze();
+var edge=new LinearGradientBrush(Mix(color,Colors.White,.55),Mix(color,Colors.Black,.45),45);edge.Freeze();
+Resources["ChromeFace"]=face;Resources["ChromeEdge"]=edge;Resources["ChromeText"]=fg;
+Background=face;
+foreach(var t in viewLabels){t.Background=face;t.Foreground=fg;}
+if(Content is DockPanel root)foreach(UIElement child in root.Children){if(child==Views)continue;if(child is Control control){control.Background=face;control.Foreground=fg;}else if(child is Panel panel){panel.Background=face;System.Windows.Documents.TextElement.SetForeground(panel,fg);}}
+break;
 }}
 void AutoAlign(MeshGeometry3D mesh){
 var p=mesh.Positions; int step=Math.Max(1,p.Count/20000); Vector3D mean=new(); int n=0;
