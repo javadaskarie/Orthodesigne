@@ -12,7 +12,7 @@ void Edge(Point3D a,Point3D b){var d=b-a;if(d.LengthSquared<1e-20)return;d.Norma
 if(displayMode=="Mesh"){var seen=new System.Collections.Generic.HashSet<(int,int)>();void Add(int a,int b){if(seen.Add((Math.Min(a,b),Math.Max(a,b))))Edge(activeMesh.Positions[a],activeMesh.Positions[b]);}var t=activeMesh.TriangleIndices;for(int i=0;i+2<t.Count;i+=3){Add(t[i],t[i+1]);Add(t[i+1],t[i+2]);Add(t[i+2],t[i]);}}
 else{foreach(var p in activeMesh.Positions){var x=new Vector3D(r,0,0);var y=new Vector3D(0,r,0);var z=new Vector3D(0,0,r);Tri(p-x,p+x,p+y);Tri(p-x,p+x,p-y);Tri(p-x,p+x,p+z);Tri(p-x,p+x,p-z);Tri(p-y,p+y,p+z);Tri(p-y,p+y,p-z);}}
 g.Freeze();geometry=g;}
-var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();foreach(var v in scanVisuals)if(v!=null)v.Content=model;Status.Text=displayMode;}
+var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();foreach(var v in scanVisuals)if(v!=null)v.Content=model;Status.Text=string.IsNullOrEmpty(anatomicalWarning)?displayMode:anatomicalWarning;}
  int expandedView=-1; Brush scanBrush=new SolidColorBrush(Color.FromRgb(232,217,191)); Brush surfaceBrush=Brushes.LightGray;
  readonly ModelVisual3D[] scanVisuals=new ModelVisual3D[4]; readonly Point3D scanCenter=new Point3D(0,0,0); Matrix3D baseAlignment=Matrix3D.Identity; Quaternion orientation=Quaternion.Identity; bool scanLoaded; 
  readonly Viewport3D[] ports=new Viewport3D[4]; readonly TextBlock[] viewLabels=new TextBlock[4]; readonly Vector3D[] directions={new(1,-1,1),new(0,0,1),new(0,-1,0),new(1,0,0)};
@@ -111,8 +111,25 @@ foreach(var t in viewLabels){t.Background=face;t.Foreground=fg;}
 if(Content is DockPanel root)foreach(UIElement child in root.Children){if(child==Views)continue;if(child is Control control){control.Background=face;control.Foreground=fg;}else if(child is Panel panel){panel.Background=face;System.Windows.Documents.TextElement.SetForeground(panel,fg);}}
 break;
 }}
+
+// Experimental conservative hand candidate detection; never mirror source geometry.
+bool TryHandAlignment(MeshGeometry3D mesh, Vector3D up, Vector3D side, Vector3D front, System.Collections.Generic.List<Vector3D> samples, double lo, double hi){
+ double length=hi-lo;
+ if(length<70 || length>650)return false;
+ double Width(double a,double b,Vector3D axis){
+ var vals=new System.Collections.Generic.List<double>();
+ foreach(var p in samples){double h=(Vector3D.DotProduct(p,up)-lo)/length;if(h>=a&&h<=b)vals.Add(Vector3D.DotProduct(p,axis));}
+ if(vals.Count<30)return 0;vals.Sort();return vals[(int)(.95*(vals.Count-1))]-vals[(int)(.05*(vals.Count-1))];}
+ double palm=Width(.35,.65,side), wrist=Width(.05,.25,side), depth=Width(.35,.65,front);
+ if(palm<25||wrist<10||depth<=0||palm/wrist<1.25||palm/depth<1.5||palm/length>.65)return false;
+ // Geometry alone cannot reliably establish palmar direction on incomplete scans.
+ // Preserve legacy alignment and explicitly request verification rather than guess.
+ anatomicalWarning="Possible upper limb: left/right uncertain; verify palm and thumb direction.";
+ return false;
+}
+string anatomicalWarning="";
 void AutoAlign(MeshGeometry3D mesh){
-var p=mesh.Positions; int step=Math.Max(1,p.Count/20000); Vector3D mean=new(); int n=0;
+anatomicalWarning=""; var p=mesh.Positions; int step=Math.Max(1,p.Count/20000); Vector3D mean=new(); int n=0;
 for(int i=0;i<p.Count;i+=step){mean+=(Vector3D)p[i];n++;}mean/=n;
 double[,] a=new double[3,3];for(int i=0;i<p.Count;i+=step){var d=(Vector3D)p[i]-mean;double[] q={d.X,d.Y,d.Z};for(int j=0;j<3;j++)for(int k=0;k<3;k++)a[j,k]+=q[j]*q[k];}
 Vector3D Mul(Vector3D v)=>new(a[0,0]*v.X+a[0,1]*v.Y+a[0,2]*v.Z,a[1,0]*v.X+a[1,1]*v.Y+a[1,2]*v.Z,a[2,0]*v.X+a[2,1]*v.Y+a[2,2]*v.Z);
@@ -129,6 +146,7 @@ if(EndCount(true)<EndCount(false))up=-up;
 lo=Quant(Heights(),.01);hi=Quant(Heights(),.99);
 front=Vector3D.CrossProduct(side,up);front.Normalize();
 double Profile(double low,double high){var values=new System.Collections.Generic.List<double>();foreach(var d in samples){double h=(Vector3D.DotProduct(d,up)-lo)/(hi-lo);if(h>=low&&h<=high)values.Add(Vector3D.DotProduct(d,front));}return values.Count>0?Quant(values.ToArray(),.5):0;}
+TryHandAlignment(mesh,up,side,front,samples,lo,hi);
 double faceOffset=Profile(.90,1.02)-Profile(.68,.78);
 if(faceOffset<0){front=-front;side=-side;}
 var m=new Matrix3D(side.X,-front.X,up.X,0,side.Y,-front.Y,up.Y,0,side.Z,-front.Z,up.Z,0,0,0,0,1);
