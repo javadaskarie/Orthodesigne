@@ -16,8 +16,26 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  int expandedView=-1; Brush scanBrush=new SolidColorBrush(Color.FromRgb(232,217,191)); Brush surfaceBrush=Brushes.LightGray;
  readonly ModelVisual3D[] scanVisuals=new ModelVisual3D[4]; readonly Point3D scanCenter=new Point3D(0,0,0); Matrix3D baseAlignment=Matrix3D.Identity; Quaternion orientation=Quaternion.Identity; bool scanLoaded; 
  readonly Viewport3D[] ports=new Viewport3D[4]; readonly TextBlock[] viewLabels=new TextBlock[4]; readonly Vector3D[] directions={new(1,-1,1),new(0,0,1),new(0,-1,0),new(1,0,0)};
- public MainWindow(){InitializeComponent(); Title="OrthoDesign v31"; string[] names={"Perspective","Top","Front","Lateral"}; for(int i=0;i<4;i++){var panel=new DockPanel{Background=Brushes.Black,Margin=new Thickness(2)}; var label=new TextBlock{Text=names[i],Background=(Brush)Resources["ChromeFace"],Padding=new Thickness(5)}; viewLabels[i]=label; int viewIndex=i; label.MouseLeftButtonDown+=(sender,args)=>{if(args.ClickCount==2){ToggleView(viewIndex);args.Handled=true;}}; if(i==0){DockPanel.SetDock(label,Dock.Top);panel.Children.Add(label);}else{int index=i; var header=new DockPanel(); var toggle=new Button{Content="▾",Width=24}; DockPanel.SetDock(toggle,Dock.Right);header.Children.Add(toggle);header.Children.Add(label); var menu=new ContextMenu(); string[] choices=i==1?new[]{"Top","Bottom"}:i==2?new[]{"Front","Back"}:new[]{"Lateral","Left","Right"}; foreach(string choice in choices){var item=new MenuItem{Header=choice};item.Click+=(sender,args)=>SetView(index,choice);menu.Items.Add(item);}toggle.Click+=(sender,args)=>{menu.PlacementTarget=toggle;menu.IsOpen=true;};DockPanel.SetDock(header,Dock.Top);panel.Children.Add(header);}ports[i]=new Viewport3D();ports[i].MouseLeftButtonDown+=(sender,args)=>{if(args.ClickCount==2){ToggleView(viewIndex);args.Handled=true;}};panel.Children.Add(ports[i]); WireNavigation(panel,viewIndex);Grid.SetRow(panel,i/2);Grid.SetColumn(panel,i%2);Views.Children.Add(panel);var dir=directions[i];dir.Normalize();var pos=new Point3D()+dir*1400;ports[i].Camera=i==0?new PerspectiveCamera(pos,-dir*1400,ViewUp(i),45):new OrthographicCamera(pos,-dir*1400,ViewUp(i),1000);}SetupGridMenu();UpdateGrids();}
+ public MainWindow(){InitializeComponent(); Title="OrthoDesign v33"; string[] names={"Perspective","Top","Front","Lateral"}; for(int i=0;i<4;i++){var panel=new DockPanel{Background=Brushes.Black,Margin=new Thickness(2)}; var label=new TextBlock{Text=names[i],Background=(Brush)Resources["ChromeFace"],Padding=new Thickness(5)}; viewLabels[i]=label; int viewIndex=i; label.MouseLeftButtonDown+=(sender,args)=>{if(args.ClickCount==2){ToggleView(viewIndex);args.Handled=true;}}; if(i==0){DockPanel.SetDock(label,Dock.Top);panel.Children.Add(label);}else{int index=i; var header=new DockPanel(); var toggle=new Button{Content="▾",Width=24}; DockPanel.SetDock(toggle,Dock.Right);header.Children.Add(toggle);header.Children.Add(label); var menu=new ContextMenu(); string[] choices=i==1?new[]{"Top","Bottom"}:i==2?new[]{"Front","Back"}:new[]{"Lateral","Left","Right"}; foreach(string choice in choices){var item=new MenuItem{Header=choice};item.Click+=(sender,args)=>SetView(index,choice);menu.Items.Add(item);}toggle.Click+=(sender,args)=>{menu.PlacementTarget=toggle;menu.IsOpen=true;};DockPanel.SetDock(header,Dock.Top);panel.Children.Add(header);}ports[i]=new Viewport3D();ports[i].MouseLeftButtonDown+=(sender,args)=>{if(args.ClickCount==2){ToggleView(viewIndex);args.Handled=true;}};panel.Children.Add(ports[i]); WireNavigation(panel,viewIndex);Grid.SetRow(panel,i/2);Grid.SetColumn(panel,i%2);Views.Children.Add(panel);var dir=directions[i];dir.Normalize();var pos=new Point3D()+dir*1400;ports[i].Camera=i==0?new PerspectiveCamera(pos,-dir*1400,ViewUp(i),45):new OrthographicCamera(pos,-dir*1400,ViewUp(i),1000);}SetupGridMenu();UpdateGrids();Loaded+=(s,e)=>FitStartupGrid();}
 
+ void FitStartupGrid(){
+ if(scanLoaded)return;
+ double radius=2000;
+ for(int i=0;i<4;i++){
+ var port=ports[i]; double aspect=Math.Max(.01,port.ActualWidth/Math.Max(1,port.ActualHeight));
+ if(port.Camera is OrthographicCamera oc)oc.Width=2*radius*1.06*Math.Max(1,aspect);
+ else if(port.Camera is PerspectiveCamera pc){
+ var dir=directions[i];dir.Normalize();var forward=-dir;
+ var right=Vector3D.CrossProduct(forward,pc.UpDirection);right.Normalize();
+ var up=Vector3D.CrossProduct(right,forward);double tan=Math.Tan(pc.FieldOfView*Math.PI/360),distance=0;
+ foreach(int x in new[]{-1,1})foreach(int y in new[]{-1,1}){
+ var corner=new Vector3D(x*radius,y*radius,0);
+ distance=Math.Max(distance,Vector3D.DotProduct(corner,dir)+1.06*Math.Max(Math.Abs(Vector3D.DotProduct(corner,right)),aspect*Math.Abs(Vector3D.DotProduct(corner,up)))/tan);
+ }
+ pc.Position=scanCenter+dir*distance;pc.LookDirection=-dir*distance;
+ }
+ }
+ }
  double gridStep=100; bool gridVisible=true, axesVisible=true;
  readonly ModelVisual3D[] grids=new ModelVisual3D[4];
  void SetupGridMenu(){
