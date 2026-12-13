@@ -178,7 +178,9 @@ bool TryHandAlignment(MeshGeometry3D mesh, Vector3D up, Vector3D side, Vector3D 
  upperLimbCandidate=true;
  anatomicalLateralSign=radial>=0?1:-1;
  anatomicalWarning="Experimental hand alignment: verify palm polarity and thumb side.";
- baseAlignment=new Matrix3D(side.X,-front.X,up.X,0,side.Y,-front.Y,up.Y,0,side.Z,-front.Z,up.Z,0,0,0,0,1);
+ // Reverse the hand longitudinal polarity with a proper 180-degree rotation about the lateral axis.
+ // Preserve the existing medial/lateral camera assignment and original mesh geometry.
+ baseAlignment=new Matrix3D(side.X,front.X,-up.X,0,side.Y,front.Y,-up.Y,0,side.Z,front.Z,-up.Z,0,0,0,0,1);
  return true;
 }
 // Independent foot profile: broad forefoot, narrow heel, flattened plantar axis.
@@ -297,11 +299,13 @@ var m=baseAlignment;m.Rotate(orientation);
 var bounds=Rect3D.Empty;foreach(var point in activeMesh.Positions)bounds.Union(m.Transform(point));
 if(bounds.IsEmpty)throw new InvalidDataException("Empty scan bounds");
 var c=new Point3D(bounds.X+bounds.SizeX/2,bounds.Y+bounds.SizeY/2,bounds.Z+bounds.SizeZ/2);
-m.Translate(scanCenter-c);
+// Hands stand on the XY plane; other scans retain origin centering.
+ if(upperLimbCandidate)c.Z=bounds.Z;
+ m.Translate(scanCenter-c);
 var verified=Rect3D.Empty;foreach(var point in activeMesh.Positions)verified.Union(m.Transform(point));
-var residual=new Vector3D(verified.X+verified.SizeX/2,verified.Y+verified.SizeY/2,verified.Z+verified.SizeZ/2);
+var residual=new Vector3D(verified.X+verified.SizeX/2,verified.Y+verified.SizeY/2,upperLimbCandidate?verified.Z:verified.Z+verified.SizeZ/2);
 double tolerance=Math.Max(1e-7,Math.Max(verified.SizeX,Math.Max(verified.SizeY,verified.SizeZ))*1e-9);
 if(residual.Length>tolerance)throw new InvalidDataException("Scan origin verification failed");
 var t=new MatrixTransform3D(m);t.Freeze();foreach(var visual in scanVisuals)if(visual!=null)visual.Transform=t;
-Status.Text="Scan centered at world origin | original file unchanged";}
+Status.Text=upperLimbCandidate?"Hand base on XY plane | original file unchanged":"Scan centered at world origin | original file unchanged";}
 }
