@@ -95,7 +95,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  }
  }
  Vector3D ViewUp(int i)=>i==1?new Vector3D(0,directions[i].Z>0?1:-1,0):new Vector3D(0,0,1);
- void SetView(int i,string name){directions[i]=name switch{"Top"=>new Vector3D(0,0,1),"Bottom"=>new Vector3D(0,0,-1),"Front"=>new Vector3D(0,-1,0),"Back"=>new Vector3D(0,1,0),"Medial"=>new Vector3D(-1,0,0),_=>new Vector3D(1,0,0)};if(i==3&&upperLimbCandidate)directions[i]=-directions[i];viewLabels[i].Text=name;if(ports[i].Camera is OrthographicCamera camera){double distance=Math.Max(1,(camera.Position-scanCenter).Length);var dir=directions[i];dir.Normalize();camera.Position=scanCenter+dir*distance;camera.LookDirection=scanCenter-camera.Position;camera.UpDirection=ViewUp(i);}}
+ void SetView(int i,string name){directions[i]=name switch{"Top"=>new Vector3D(0,0,1),"Bottom"=>new Vector3D(0,0,-1),"Front"=>new Vector3D(0,-1,0),"Back"=>new Vector3D(0,1,0),"Medial"=>new Vector3D(-1,0,0),_=>new Vector3D(1,0,0)};if(i==3&&anatomicalLateralSign!=0)directions[i]*=anatomicalLateralSign;viewLabels[i].Text=name;if(ports[i].Camera is OrthographicCamera camera){double distance=Math.Max(1,(camera.Position-scanCenter).Length);var dir=directions[i];dir.Normalize();camera.Position=scanCenter+dir*distance;camera.LookDirection=scanCenter-camera.Position;camera.UpDirection=ViewUp(i);}}
  void ResetViewDirections(){if(expandedView>=0)ToggleView(expandedView);directions[0]=new(1,-1,1);directions[1]=new(0,0,1);directions[2]=new(0,-1,0);directions[3]=new(1,0,0);string[] names={"Perspective","Top","Front","Lateral"};for(int i=0;i<4;i++)viewLabels[i].Text=names[i];}
  readonly EditHistory editHistory=new();
  void SetupEditingToolbar(){
@@ -141,6 +141,7 @@ break;
 
 // Experimental conservative hand candidate detection; never mirror source geometry.
 bool upperLimbCandidate;
+int anatomicalLateralSign;
 bool TryHandAlignment(MeshGeometry3D mesh, Vector3D up, Vector3D side, Vector3D front, System.Collections.Generic.List<Vector3D> samples, double lo, double hi){
  double length=hi-lo;
  if(length<70 || length>650)return false;
@@ -158,7 +159,7 @@ bool TryHandAlignment(MeshGeometry3D mesh, Vector3D up, Vector3D side, Vector3D 
 }
 string anatomicalWarning="";
 void AutoAlign(MeshGeometry3D mesh){
-upperLimbCandidate=false; anatomicalWarning=""; var p=mesh.Positions; int step=Math.Max(1,p.Count/20000); Vector3D mean=new(); int n=0;
+upperLimbCandidate=false; anatomicalLateralSign=0; anatomicalWarning=""; var p=mesh.Positions; int step=Math.Max(1,p.Count/20000); Vector3D mean=new(); int n=0;
 for(int i=0;i<p.Count;i+=step){mean+=(Vector3D)p[i];n++;}mean/=n;
 double[,] a=new double[3,3];for(int i=0;i<p.Count;i+=step){var d=(Vector3D)p[i]-mean;double[] q={d.X,d.Y,d.Z};for(int j=0;j<3;j++)for(int k=0;k<3;k++)a[j,k]+=q[j]*q[k];}
 Vector3D Mul(Vector3D v)=>new(a[0,0]*v.X+a[0,1]*v.Y+a[0,2]*v.Z,a[1,0]*v.X+a[1,1]*v.Y+a[1,2]*v.Z,a[2,0]*v.X+a[2,1]*v.Y+a[2,2]*v.Z);
