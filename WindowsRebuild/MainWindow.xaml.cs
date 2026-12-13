@@ -292,7 +292,40 @@ if(TryHandAlignment(mesh,up,side,front,samples,lo,hi))return;
 double faceOffset=Profile(.90,1.02)-Profile(.68,.78);
 if(faceOffset<0){front=-front;side=-side;}
 var m=new Matrix3D(side.X,-front.X,up.X,0,side.Y,-front.Y,up.Y,0,side.Z,-front.Z,up.Z,0,0,0,0,1);
-baseAlignment=m;Status.Text="Auto Align (experimental head/torso profile) | verify anatomical direction";
+// Refine roll using bilateral symmetry of the anterior head surface.
+ // Keep the existing limb early returns and use only a proper rigid rotation.
+ double span=hi-lo;
+ double Score(double angle){
+ double co=Math.Cos(angle),si=Math.Sin(angle),cell=span/45;
+ var map=new System.Collections.Generic.Dictionary<(int,int),double>();
+ foreach(var d in samples){
+ double x=Vector3D.DotProduct(d,side),z=Vector3D.DotProduct(d,up)-(lo+hi)*.5;
+ double xx=x*co-z*si,zz=x*si+z*co;
+ if(zz<span*.04||zz>span*.42)continue;
+ int ix=(int)Math.Floor(xx/cell),iz=(int)Math.Floor(zz/cell);
+ double depth=Vector3D.DotProduct(d,front);
+ var key=(ix,iz);
+ if(!map.TryGetValue(key,out double prior)||depth>prior)map[key]=depth;
+ }
+ double error=0;int pairs=0,missing=0;
+ foreach(var kv in map){
+ if(kv.Key.Item1<0)continue;
+ if(map.TryGetValue((-1-kv.Key.Item1,kv.Key.Item2),out double other)){
+ error+=Math.Min(Math.Abs(kv.Value-other)/cell,4);pairs++;
+ }else missing++;
+ }
+ return pairs<40?double.PositiveInfinity:(error+2.0*missing)/(pairs+missing);
+ }
+ double best=Score(0),roll=0,initial=best;
+ for(int deg=-20;deg<=20;deg++){
+ double angle=deg*Math.PI/180,score=Score(angle)+.002*Math.Abs(deg);
+ if(score<best){best=score;roll=angle;}
+ }
+ if(!double.IsInfinity(initial)&&best<initial*.90&&Math.Abs(roll)<20*Math.PI/180){
+ // In aligned coordinates the front camera looks along the Y axis.
+ m.Rotate(new Quaternion(new Vector3D(0,1,0),-roll*180/Math.PI));
+ }
+ baseAlignment=m;Status.Text="Auto Align (experimental facial symmetry roll) | verify anatomical direction";
 }
 void ApplyOrientation(){if(!scanLoaded||activeMesh==null)return;
 var m=baseAlignment;m.Rotate(orientation);
