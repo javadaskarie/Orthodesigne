@@ -145,17 +145,41 @@ int anatomicalLateralSign;
 bool TryHandAlignment(MeshGeometry3D mesh, Vector3D up, Vector3D side, Vector3D front, System.Collections.Generic.List<Vector3D> samples, double lo, double hi){
  double length=hi-lo;
  if(length<70 || length>650)return false;
+ double H(Vector3D p)=> (Vector3D.DotProduct(p,up)-lo)/length;
+ double Q(System.Collections.Generic.List<double> v,double f){v.Sort();return v[(int)(f*(v.Count-1))];}
  double Width(double a,double b,Vector3D axis){
- var vals=new System.Collections.Generic.List<double>();
- foreach(var p in samples){double h=(Vector3D.DotProduct(p,up)-lo)/length;if(h>=a&&h<=b)vals.Add(Vector3D.DotProduct(p,axis));}
- if(vals.Count<30)return 0;vals.Sort();return vals[(int)(.95*(vals.Count-1))]-vals[(int)(.05*(vals.Count-1))];}
- double palm=Width(.35,.65,side), wrist=Width(.05,.25,side), depth=Width(.35,.65,front);
- if(palm<25||wrist<10||depth<=0||palm/wrist<1.25||palm/depth<1.5||palm/length>.65)return false;
- // Geometry alone cannot reliably establish palmar direction on incomplete scans.
- // Preserve legacy alignment and explicitly request verification rather than guess.
+ var v=new System.Collections.Generic.List<double>();foreach(var p in samples)if(H(p)>=a&&H(p)<=b)v.Add(Vector3D.DotProduct(p,axis));
+ return v.Count<20?0:Q(v,.95)-Q(v,.05);}
+ double Score()=>Math.Max(Width(.65,.90,side),Width(.65,.90,front))/Math.Max(1,Math.Max(Width(.35,.55,side),Width(.35,.55,front)));
+ double forward=Score();up=-up;double oldLo=lo;lo=-hi;hi=-oldLo;double reverse=Score();
+ if(forward>=reverse){up=-up;oldLo=lo;lo=-hi;hi=-oldLo;}
+ if(Math.Max(forward,reverse)<1.15)return false;
+ var palm=new System.Collections.Generic.List<Vector3D>();Vector3D center=new();
+ foreach(var p in samples)if(H(p)>=.65&&H(p)<=.87){palm.Add(p);center+=p;}
+ if(palm.Count<50)return false;center/=palm.Count;
+ double xx=0,xy=0,yy=0;
+ foreach(var p in palm){var d=p-center;double x=Vector3D.DotProduct(d,side),y=Vector3D.DotProduct(d,front);xx+=x*x;xy+=x*y;yy+=y*y;}
+ double angle=.5*Math.Atan2(2*xy,xx-yy);
+ side=side*Math.Cos(angle)+front*Math.Sin(angle);side.Normalize();
+ front=Vector3D.CrossProduct(side,up);front.Normalize();
+ double w=Width(.65,.87,side),depth=Width(.65,.87,front);
+ if(w<25||depth<=0||w/depth<1.35||w/length>.65)return false;
+ // Estimate palmar polarity from asymmetric palm surface relief.
+ var relief=new System.Collections.Generic.List<double>();
+ foreach(var p in palm)if(Math.Abs(Vector3D.DotProduct(p-center,side))<w*.22)relief.Add(Vector3D.DotProduct(p-center,front));
+ if(relief.Count<20)return false;
+ double low=Q(relief,.10),mid=Q(relief,.50),high=Q(relief,.90);
+ if(high-mid<mid-low){front=-front;side=-side;}
+ // Radial protrusion near the thumb base determines the lateral camera.
+ var thumb=new System.Collections.Generic.List<double>();var fingers=new System.Collections.Generic.List<double>();
+ foreach(var p in samples){double h=H(p),x=Vector3D.DotProduct(p-center,side);if(h>=.60&&h<=.83)thumb.Add(x);if(h>=.87&&h<=.98)fingers.Add(x);}
+ if(thumb.Count<20||fingers.Count<20)return false;
+ double radial=(Q(thumb,.95)-Q(fingers,.95))-(Q(fingers,.05)-Q(thumb,.05));
  upperLimbCandidate=true;
- anatomicalWarning="Possible upper limb: left/right uncertain; verify palm and thumb direction.";
- return false;
+ anatomicalLateralSign=radial>=0?1:-1;
+ anatomicalWarning="Experimental hand alignment: verify palm polarity and thumb side.";
+ baseAlignment=new Matrix3D(side.X,-front.X,up.X,0,side.Y,-front.Y,up.Y,0,side.Z,-front.Z,up.Z,0,0,0,0,1);
+ return true;
 }
 // Independent foot profile: broad forefoot, narrow heel, flattened plantar axis.
 bool TryFootAlignment(Vector3D up, Vector3D side, Vector3D front, System.Collections.Generic.List<Vector3D> samples,double lo,double hi){
@@ -206,7 +230,7 @@ lo=Quant(Heights(),.01);hi=Quant(Heights(),.99);
 front=Vector3D.CrossProduct(side,up);front.Normalize();
 double Profile(double low,double high){var values=new System.Collections.Generic.List<double>();foreach(var d in samples){double h=(Vector3D.DotProduct(d,up)-lo)/(hi-lo);if(h>=low&&h<=high)values.Add(Vector3D.DotProduct(d,front));}return values.Count>0?Quant(values.ToArray(),.5):0;}
 if(TryFootAlignment(up,side,front,samples,lo,hi))return;
-TryHandAlignment(mesh,up,side,front,samples,lo,hi);
+if(TryHandAlignment(mesh,up,side,front,samples,lo,hi))return;
 double faceOffset=Profile(.90,1.02)-Profile(.68,.78);
 if(faceOffset<0){front=-front;side=-side;}
 var m=new Matrix3D(side.X,-front.X,up.X,0,side.Y,-front.Y,up.Y,0,side.Z,-front.Z,up.Z,0,0,0,0,1);
