@@ -4,7 +4,7 @@ public partial class MainWindow : Window {
  string displayMode="High Detail"; MeshGeometry3D? activeMesh;
  void DisplayMode(object s,RoutedEventArgs e){if(s is MenuItem item && item.Tag is string mode){displayMode=mode;ModePicker.SelectedItem=mode;RefreshDisplay();}}
  void PickMode(object s,SelectionChangedEventArgs e){if(ModePicker.SelectedItem is string mode && mode!=displayMode){displayMode=mode;RefreshDisplay();}}
- void RefreshDisplay(){if(activeMesh==null)return;var mat=new MaterialGroup();mat.Children.Add(new DiffuseMaterial(scanBrush));if(displayMode=="Rendered")mat.Children.Add(new SpecularMaterial(Brushes.White,32));if(displayMode=="High Detail")mat.Children.Add(new SpecularMaterial(Brushes.Gray,12));var geometry=activeMesh;
+ void RefreshDisplay(){if(activeMesh==null)return;if(displayMode=="Original Scan Color"){if(ShowOriginalColors())return;Status.Text="No supported original scan colors; showing standard material";}var mat=new MaterialGroup();mat.Children.Add(new DiffuseMaterial(scanBrush));if(displayMode=="Rendered")mat.Children.Add(new SpecularMaterial(Brushes.White,32));if(displayMode=="High Detail")mat.Children.Add(new SpecularMaterial(Brushes.Gray,12));var geometry=activeMesh;
 if(displayMode=="Mesh"||displayMode=="Point Cloud"){
 var g=new MeshGeometry3D();var b=activeMesh.Bounds;double r=Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ))*.0007;
 void Tri(Point3D a,Point3D b,Point3D c){int n=g.Positions.Count;g.Positions.Add(a);g.Positions.Add(b);g.Positions.Add(c);g.TriangleIndices.Add(n);g.TriangleIndices.Add(n+1);g.TriangleIndices.Add(n+2);}
@@ -12,7 +12,17 @@ void Edge(Point3D a,Point3D b){var d=b-a;if(d.LengthSquared<1e-20)return;d.Norma
 if(displayMode=="Mesh"){var seen=new System.Collections.Generic.HashSet<(int,int)>();void Add(int a,int b){if(seen.Add((Math.Min(a,b),Math.Max(a,b))))Edge(activeMesh.Positions[a],activeMesh.Positions[b]);}var t=activeMesh.TriangleIndices;for(int i=0;i+2<t.Count;i+=3){Add(t[i],t[i+1]);Add(t[i+1],t[i+2]);Add(t[i+2],t[i]);}}
 else{foreach(var p in activeMesh.Positions){var x=new Vector3D(r,0,0);var y=new Vector3D(0,r,0);var z=new Vector3D(0,0,r);Tri(p-x,p+x,p+y);Tri(p-x,p+x,p-y);Tri(p-x,p+x,p+z);Tri(p-x,p+x,p-z);Tri(p-y,p+y,p+z);Tri(p-y,p+y,p-z);}}
 g.Freeze();geometry=g;}
-var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();foreach(var v in scanVisuals)if(v!=null)v.Content=model;Status.Text=string.IsNullOrEmpty(anatomicalWarning)?displayMode:anatomicalWarning;}
+var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();foreach(var v in scanVisuals)if(v!=null)v.Content=model;Status.Text=displayMode=="Original Scan Color"?"No supported original scan colors; showing standard material":string.IsNullOrEmpty(anatomicalWarning)?displayMode:anatomicalWarning;}
+ bool ShowOriginalColors(){
+ if(activeMesh==null||ScanReader.Colors.Count!=activeMesh.Positions.Count||ScanReader.Colors.Exists(c=>!c.HasValue))return false;
+ var group=new Model3DGroup();var buckets=new System.Collections.Generic.Dictionary<int,MeshGeometry3D>();var t=activeMesh.TriangleIndices;
+ for(int i=0;i+2<t.Count;i+=3){var a=ScanReader.Colors[t[i]].Value;var b=ScanReader.Colors[t[i+1]].Value;var c=ScanReader.Colors[t[i+2]].Value;
+ int r=(a.R+b.R+c.R)/3,g=(a.G+b.G+c.G)/3,bl=(a.B+b.B+c.B)/3;int key=((r>>4)<<8)|((g>>4)<<4)|(bl>>4);
+ if(!buckets.TryGetValue(key,out var mesh)){mesh=new MeshGeometry3D();buckets.Add(key,mesh);}
+ for(int j=0;j<3;j++){mesh.TriangleIndices.Add(mesh.Positions.Count);mesh.Positions.Add(activeMesh.Positions[t[i+j]]);}}
+ foreach(var pair in buckets){int k=pair.Key;var brush=new SolidColorBrush(Color.FromRgb((byte)(((k>>8)&15)*17),(byte)(((k>>4)&15)*17),(byte)((k&15)*17)));var mat=new EmissiveMaterial(brush);group.Children.Add(new GeometryModel3D(pair.Value,mat){BackMaterial=mat});}
+ group.Freeze();foreach(var v in scanVisuals)if(v!=null)v.Content=group;Status.Text="Original Scan Color | approximate vertex RGB";return true;
+ }
  int expandedView=-1; Brush scanBrush=new SolidColorBrush(Color.FromRgb(232,217,191)); Brush surfaceBrush=Brushes.LightGray;
  readonly ModelVisual3D[] scanVisuals=new ModelVisual3D[4]; readonly Point3D scanCenter=new Point3D(0,0,0); Matrix3D baseAlignment=Matrix3D.Identity; Quaternion orientation=Quaternion.Identity; bool scanLoaded; 
  readonly Viewport3D[] ports=new Viewport3D[4]; readonly TextBlock[] viewLabels=new TextBlock[4]; readonly Vector3D[] directions={new(1,-1,1),new(0,0,1),new(0,-1,0),new(1,0,0)};
