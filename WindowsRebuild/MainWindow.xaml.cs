@@ -109,13 +109,20 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  }
  void RecenterCurrent(){
  if(activeMesh==null||scanVisuals[0]==null)return;
- var before=scanVisuals[0].Transform.Value;
- var after=RecenterScan.Calculate(activeMesh,before);
- void Set(Matrix3D m){var t=new MatrixTransform3D(m);t.Freeze();foreach(var v in scanVisuals)if(v!=null)v.Transform=t;Status.Text="Scan position updated";}
- Set(after);editHistory.Record(()=>Set(before),()=>Set(after));
+ var before=(baseAlignment,orientation,upperLimbCandidate,anatomicalLateralSign,anatomicalWarning);
+ var oldTransform=scanVisuals[0].Transform;
+ orientation=Quaternion.Identity;AutoAlign(activeMesh);ApplyOrientation();
+ var after=(baseAlignment,orientation,upperLimbCandidate,anatomicalLateralSign,anatomicalWarning);
+ var newTransform=scanVisuals[0].Transform;
+ void Restore(bool redo){
+ (baseAlignment,orientation,upperLimbCandidate,anatomicalLateralSign,anatomicalWarning)=redo?after:before;
+ foreach(var v in scanVisuals)if(v!=null)v.Transform=redo?newTransform:oldTransform;
+ SetView(3,"Lateral");UpdateGrids();
+ }
+ Restore(true);editHistory.Record(()=>Restore(false),()=>Restore(true));
  }
  void Exit(object s,RoutedEventArgs e)=>Close();
- void OpenScan(object s,RoutedEventArgs e){var d=new Microsoft.Win32.OpenFileDialog{Filter="Scan files (*.stl;*.obj;*.ply)|*.stl;*.obj;*.ply|STL|*.stl|OBJ|*.obj|PLY|*.ply"};if(d.ShowDialog()!=true)return;try{var mesh=ScanReader.Load(d.FileName); uint n=(uint)(mesh.TriangleIndices.Count/3); if(n==0)throw new InvalidDataException("Scan contains no triangles.");mesh.Freeze();editHistory.Clear();activeMesh=mesh;displayMode="High Detail";ModePicker.SelectedIndex=0;var b=mesh.Bounds;var c=new Point3D(b.X+b.SizeX/2,b.Y+b.SizeY/2,b.Z+b.SizeZ/2);double size=Math.Max(1,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ)));baseAlignment=Matrix3D.Identity;orientation=Quaternion.Identity;scanLoaded=true;var mat=new DiffuseMaterial(scanBrush);var model=new GeometryModel3D(mesh,mat){BackMaterial=mat};model.Freeze();ResetViewDirections();for(int i=0;i<4;i++){var dir=directions[i];dir.Normalize();var up=ViewUp(i);var pos=scanCenter+dir*size*3;ports[i].Camera=i==0?new PerspectiveCamera(pos,scanCenter-pos,up,45):new OrthographicCamera(pos,scanCenter-pos,up,size*2);ports[i].Children.Clear();ports[i].Children.Add(new ModelVisual3D{Content=new AmbientLight(Color.FromRgb(85,85,85))});foreach(var lightDir in new Vector3D[]{new(1,0,0),new(-1,0,0),new(0,1,0),new(0,-1,0),new(0,0,1),new(0,0,-1)}) ports[i].Children.Add(new ModelVisual3D{Content=new DirectionalLight(Color.FromRgb(105,105,105),lightDir)});scanVisuals[i]=new ModelVisual3D{Content=model};ports[i].Children.Add(scanVisuals[i]);}Layers.Items.Clear();Layers.Items.Add(Path.GetFileName(d.FileName));Properties.Text=$"{n:N0} triangles";AutoAlign(mesh);if(upperLimbCandidate||anatomicalLateralSign!=0)SetView(3,"Lateral");ApplyOrientation();RefreshDisplay();UpdateGrids();}catch(Exception ex){MessageBox.Show(ex.Message);}}
+ void OpenScan(object s,RoutedEventArgs e){var d=new Microsoft.Win32.OpenFileDialog{Filter="Scan files (*.stl;*.obj;*.ply)|*.stl;*.obj;*.ply|STL|*.stl|OBJ|*.obj|PLY|*.ply"};if(d.ShowDialog()!=true)return;try{var mesh=ScanReader.Load(d.FileName); uint n=(uint)(mesh.TriangleIndices.Count/3); if(n==0)throw new InvalidDataException("Scan contains no triangles.");mesh.Freeze();editHistory.Clear();activeMesh=mesh;displayMode="High Detail";ModePicker.SelectedIndex=0;var b=mesh.Bounds;var c=new Point3D(b.X+b.SizeX/2,b.Y+b.SizeY/2,b.Z+b.SizeZ/2);double size=Math.Max(1,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ)));baseAlignment=Matrix3D.Identity;orientation=Quaternion.Identity;scanLoaded=true;var mat=new DiffuseMaterial(scanBrush);var model=new GeometryModel3D(mesh,mat){BackMaterial=mat};model.Freeze();ResetViewDirections();for(int i=0;i<4;i++){var dir=directions[i];dir.Normalize();var up=ViewUp(i);var pos=scanCenter+dir*size*3;ports[i].Camera=i==0?new PerspectiveCamera(pos,scanCenter-pos,up,45):new OrthographicCamera(pos,scanCenter-pos,up,size*2);ports[i].Children.Clear();ports[i].Children.Add(new ModelVisual3D{Content=new AmbientLight(Color.FromRgb(85,85,85))});foreach(var lightDir in new Vector3D[]{new(1,0,0),new(-1,0,0),new(0,1,0),new(0,-1,0),new(0,0,1),new(0,0,-1)}) ports[i].Children.Add(new ModelVisual3D{Content=new DirectionalLight(Color.FromRgb(105,105,105),lightDir)});scanVisuals[i]=new ModelVisual3D{Content=model};ports[i].Children.Add(scanVisuals[i]);}Layers.Items.Clear();Layers.Items.Add(Path.GetFileName(d.FileName));Properties.Text=$"{n:N0} triangles";upperLimbCandidate=false;anatomicalLateralSign=0;anatomicalWarning="";ApplyOrientation();RefreshDisplay();UpdateGrids();Status.Text="Scan loaded without rotation | Clean then Recenter";}catch(Exception ex){MessageBox.Show(ex.Message);}}
 void Theme(object s,RoutedEventArgs e){
 var item=(MenuItem)s;string name=(string)item.Header;
 var color=(Color)ColorConverter.ConvertFromString(name switch{"Cream"=>"#E8D9BF","White"=>"#F8F4EA","Gray"=>"#999DA5","Black"=>"#17191F","Blue"=>"#9299D0","Purple"=>"#9562B7",_=>"#E8D9BF"});
