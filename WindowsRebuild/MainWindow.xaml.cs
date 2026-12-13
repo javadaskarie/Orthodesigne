@@ -182,6 +182,38 @@ bool TryHandAlignment(MeshGeometry3D mesh, Vector3D up, Vector3D side, Vector3D 
  return true;
 }
 // Independent foot profile: broad forefoot, narrow heel, flattened plantar axis.
+// Long lower-leg scans: use the distal foot and shaft, not the global scan axis.
+bool TryLongLegAlignment(Vector3D axis, Vector3D side, System.Collections.Generic.List<Vector3D> samples,double lo,double hi){
+ double length=hi-lo;if(length<=380)return false;
+ double Q(System.Collections.Generic.List<double> v,double f){v.Sort();return v[(int)((v.Count-1)*f)];}
+ Vector3D Mean(System.Collections.Generic.List<Vector3D> v){Vector3D sum=new();foreach(var p in v)sum+=p;return sum/v.Count;}
+ for(int sign=0;sign<2;sign++){
+ var z=sign==0?axis:-axis;double low=sign==0?lo:-hi;
+ var distal=new System.Collections.Generic.List<Vector3D>();var ankle=new System.Collections.Generic.List<Vector3D>();var shaft=new System.Collections.Generic.List<Vector3D>();
+ foreach(var p in samples){double h=(Vector3D.DotProduct(p,z)-low)/length;if(h<.13)distal.Add(p);else if(h<.25)ankle.Add(p);else if(h<.48)shaft.Add(p);}
+ if(distal.Count<80||ankle.Count<80||shaft.Count<80)continue;
+ var ac=Mean(ankle);var sc=Mean(shaft);var dc=Mean(distal);
+ var vertical=sc-ac;if(vertical.Length<length*.08)continue;vertical.Normalize();
+ if(Vector3D.DotProduct(vertical,z)<.75)continue;
+ var forward=dc-ac;forward-=vertical*Vector3D.DotProduct(forward,vertical);
+ if(forward.Length<length*.035||forward.Length>length*.30)continue;forward.Normalize();
+ var x=Vector3D.CrossProduct(vertical,forward);x.Normalize();
+ var lateral=new System.Collections.Generic.List<double>();var reach=new System.Collections.Generic.List<double>();
+ foreach(var p in distal){var d=p-ac;lateral.Add(Vector3D.DotProduct(d,x));reach.Add(Vector3D.DotProduct(d,forward));}
+ double width=Q(lateral,.95)-Q(lateral,.05),extent=Q(reach,.95)-Q(reach,.05);
+ if(width<length*.035||extent<width*1.15||extent>length*.55)continue;
+ double center=Q(lateral,.5);var left=new System.Collections.Generic.List<double>();var right=new System.Collections.Generic.List<double>();
+ foreach(var p in distal){var d=p-ac;double f=Vector3D.DotProduct(d,forward);if(f<extent*.15)continue;if(Vector3D.DotProduct(d,x)<center)left.Add(f);else right.Add(f);}
+ if(left.Count<15||right.Count<15)continue;
+ double delta=Q(right,.95)-Q(left,.95);
+ // The same proper rotation is used for both feet. Only the side camera changes.
+ baseAlignment=new Matrix3D(x.X,-forward.X,vertical.X,0,x.Y,-forward.Y,vertical.Y,0,x.Z,-forward.Z,vertical.Z,0,0,0,0,1);
+ anatomicalLateralSign=delta>0?-1:1;
+ anatomicalWarning="Experimental long-leg alignment; verify foot side and shaft direction.";
+ return true;
+ }
+ return false;
+}
 bool TryFootAlignment(Vector3D up, Vector3D side, Vector3D front, System.Collections.Generic.List<Vector3D> samples,double lo,double hi){
  double length=hi-lo;
  if(length<90||length>380)return false;
@@ -252,6 +284,7 @@ if(EndCount(true)<EndCount(false))up=-up;
 lo=Quant(Heights(),.01);hi=Quant(Heights(),.99);
 front=Vector3D.CrossProduct(side,up);front.Normalize();
 double Profile(double low,double high){var values=new System.Collections.Generic.List<double>();foreach(var d in samples){double h=(Vector3D.DotProduct(d,up)-lo)/(hi-lo);if(h>=low&&h<=high)values.Add(Vector3D.DotProduct(d,front));}return values.Count>0?Quant(values.ToArray(),.5):0;}
+if(TryLongLegAlignment(up,side,samples,lo,hi))return;
 if(TryFootAlignment(up,side,front,samples,lo,hi))return;
 if(TryHandAlignment(mesh,up,side,front,samples,lo,hi))return;
 double faceOffset=Profile(.90,1.02)-Profile(.68,.78);
