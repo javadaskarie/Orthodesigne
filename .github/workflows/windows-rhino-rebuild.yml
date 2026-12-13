@@ -16,3 +16,42 @@ jobs:
         with:
           name: OrthoDesign-Windows-x64
           path: output/OrthoDesign.exe
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" }
+          }
+          @'
+          [Setup]
+          AppId=OrthoDesign.Windows
+          AppName=OrthoDesign
+          AppVersion=36
+          DefaultDirName={localappdata}\Programs\OrthoDesign
+          DefaultGroupName=OrthoDesign
+          PrivilegesRequired=lowest
+          ArchitecturesAllowed=x64compatible
+          ArchitecturesInstallIn64BitMode=x64compatible
+          OutputDir=installer
+          OutputBaseFilename=OrthoDesign-Setup-x64
+          Compression=lzma2
+          SolidCompression=yes
+          [Files]
+          Source: "output\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+          [Icons]
+          Name: "{autoprograms}\OrthoDesign"; Filename: "{app}\OrthoDesign.exe"
+          Name: "{autodesktop}\OrthoDesign"; Filename: "{app}\OrthoDesign.exe"; Tasks: desktopicon
+          [Tasks]
+          Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
+          [Run]
+          Filename: "{app}\OrthoDesign.exe"; Description: "Launch OrthoDesign"; Flags: nowait postinstall skipifsilent
+          '@ | Set-Content -Encoding utf8 OrthoDesign.iss
+          & $compiler OrthoDesign.iss
+          if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OrthoDesign-Windows-Installer-x64
+          path: installer/OrthoDesign-Setup-x64.exe
+          if-no-files-found: error
