@@ -103,7 +103,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  readonly ModelVisual3D[] selectionVisuals=new ModelVisual3D[4];
  string cleanTool="Rectangle";
  double brushSize=30;
- bool reverseCut; bool selectThrough=true; double diamondAngle;
+ bool reverseCut; bool selectThrough=true; double diamondAngle; double clusterRadius=2;
  void SetupCleanPanel(){
  var root=(DockPanel)Content;
  StackPanel left=null;TabControl tabs=null;
@@ -114,7 +114,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  toggle.Click+=(o,e)=>{cleaning=!cleaning;if(cleaning)tabs.SelectedItem=tab;else ClearClean();Status.Text=cleaning?"Select with left mouse; navigate with right mouse":"Navigation";};
  var tools=new ComboBox();foreach(var name in new[]{"Rectangle","Circle","Diamond","Line Cut","Polygon","Lasso","Brush","Connected"})tools.Items.Add(name);tools.SelectedIndex=0;panel.Children.Add(tools);tools.SelectionChanged+=(o,e)=>cleanTool=(string)tools.SelectedItem;
  panel.Children.Add(new TextBlock{Text="Brush diameter (screen px)"});var slider=new Slider{Minimum=5,Maximum=150,Value=30};panel.Children.Add(slider);slider.ValueChanged+=(o,e)=>brushSize=e.NewValue;
- var through=new CheckBox{Content="Select Through",IsChecked=true};panel.Children.Add(through);through.Checked+=(o,e)=>selectThrough=true;through.Unchecked+=(o,e)=>selectThrough=false;panel.Children.Add(new TextBlock{Text="Diamond angle"});var angle=new Slider{Minimum=-180,Maximum=180,Value=0};panel.Children.Add(angle);angle.ValueChanged+=(o,e)=>diamondAngle=e.NewValue;var reverse=new CheckBox{Content="Reverse line cut"};panel.Children.Add(reverse);reverse.Checked+=(o,e)=>reverseCut=true;reverse.Unchecked+=(o,e)=>reverseCut=false;
+ var through=new CheckBox{Content="Select Through",IsChecked=true};panel.Children.Add(through);through.Checked+=(o,e)=>selectThrough=true;through.Unchecked+=(o,e)=>selectThrough=false;panel.Children.Add(new TextBlock{Text="Diamond angle"});var angle=new Slider{Minimum=-180,Maximum=180,Value=0};panel.Children.Add(angle);angle.ValueChanged+=(o,e)=>diamondAngle=e.NewValue;panel.Children.Add(new TextBlock{Text="Point connection radius (scan units)"});var radius=new Slider{Minimum=.05,Maximum=20,Value=2};panel.Children.Add(radius);radius.ValueChanged+=(o,e)=>clusterRadius=e.NewValue;var reverse=new CheckBox{Content="Reverse line cut"};panel.Children.Add(reverse);reverse.Checked+=(o,e)=>reverseCut=true;reverse.Unchecked+=(o,e)=>reverseCut=false;
  void ButtonFor(string name,Action action){var button=new Button{Content=name};button.Click+=(o,e)=>action();panel.Children.Add(button);}
  ButtonFor("Invert selection",()=>{if(activeMesh==null)return;for(int i=0;i<activeMesh.Positions.Count;i++)if(!selected.Remove(i))selected.Add(i);PreviewClean();});
  ButtonFor("Clear selection",ClearClean);ButtonFor("Clean",DeleteClean);ButtonFor("Undo",()=>editHistory.Undo());ButtonFor("Redo",()=>editHistory.Redo());
@@ -134,8 +134,16 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  for(int j=0;j<activeMesh.Positions.Count;j++){var projected=ProjectClean(i,activeMesh.Positions[j]);if(!projected.HasValue)continue;var p=projected.Value;
  if(cleanTool=="Connected"){double dist=(p-b).LengthSquared;if(dist<best){best=dist;nearest=j;}continue;}
  if(cleanTool=="Diamond"){double rad=-diamondAngle*Math.PI/180;var delta=p-center;p=center+new Vector(delta.X*Math.Cos(rad)-delta.Y*Math.Sin(rad),delta.X*Math.Sin(rad)+delta.Y*Math.Cos(rad));} bool hit=cleanTool switch{"Line Cut"=>CleanSelection.OnCutSide(p,a,b,reverseCut),"Polygon" or "Lasso"=>CleanSelection.InPolygon(p,stroke),"Brush"=>CleanSelection.InBrush(p,stroke,brushSize),_=>CleanSelection.Contains(cleanTool=="Circle"?CleanShape.Circle:cleanTool=="Diamond"?CleanShape.Diamond:CleanShape.Rectangle,p,center,Math.Abs(a.X-b.X),Math.Abs(a.Y-b.Y))};if(hit&&(!selectThrough?VisibleClean(i,j,projected.Value):true))selected.Add(j);}
- if(nearest>=0&&activeMesh.TriangleIndices.Count==0){selected.Add(nearest);}else if(nearest>=0){var parent=new int[activeMesh.Positions.Count];for(int j=0;j<parent.Length;j++)parent[j]=j;int Find(int x){while(parent[x]!=x){parent[x]=parent[parent[x]];x=parent[x];}return x;}void Join(int x,int y){parent[Find(x)]=Find(y);}var t=activeMesh.TriangleIndices;for(int j=0;j+2<t.Count;j+=3){Join(t[j],t[j+1]);Join(t[j],t[j+2]);}int root=Find(nearest);for(int j=0;j<parent.Length;j++)if(Find(j)==root)selected.Add(j);}
+ if(nearest>=0&&activeMesh.TriangleIndices.Count==0){SelectPointCluster(nearest);}else if(nearest>=0){var parent=new int[activeMesh.Positions.Count];for(int j=0;j<parent.Length;j++)parent[j]=j;int Find(int x){while(parent[x]!=x){parent[x]=parent[parent[x]];x=parent[x];}return x;}void Join(int x,int y){parent[Find(x)]=Find(y);}var t=activeMesh.TriangleIndices;for(int j=0;j+2<t.Count;j+=3){Join(t[j],t[j+1]);Join(t[j],t[j+2]);}int root=Find(nearest);for(int j=0;j<parent.Length;j++)if(Find(j)==root)selected.Add(j);}
  PreviewClean();
+ }
+ void SelectPointCluster(int seed){
+ var points=activeMesh.Positions;double r=clusterRadius,r2=r*r;
+ (long,long,long) Cell(Point3D p)=>((long)Math.Floor(p.X/r),(long)Math.Floor(p.Y/r),(long)Math.Floor(p.Z/r));
+ var cells=new System.Collections.Generic.Dictionary<(long,long,long),System.Collections.Generic.List<int>>();
+ for(int j=0;j<points.Count;j++){var key=Cell(points[j]);if(!cells.TryGetValue(key,out var list)){list=new System.Collections.Generic.List<int>();cells[key]=list;}list.Add(j);}
+ var seen=new bool[points.Count];var queue=new System.Collections.Generic.Queue<int>();seen[seed]=true;queue.Enqueue(seed);
+ while(queue.Count>0){int j=queue.Dequeue();selected.Add(j);var p=points[j];var (x,y,z)=Cell(p);for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++)for(int c=-1;c<=1;c++){if(!cells.TryGetValue((x+a,y+b,z+c),out var list))continue;foreach(int k in list){if(seen[k]||(points[k]-p).LengthSquared>r2)continue;seen[k]=true;queue.Enqueue(k);}}}
  }
  MeshGeometry3D PointMarkers(MeshGeometry3D mesh,System.Collections.Generic.HashSet<int> mask){var g=new MeshGeometry3D();var b=mesh.Bounds;double r=Math.Max(.00001,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ))*.001);for(int i=0;i<mesh.Positions.Count;i++){if(mask!=null&&!mask.Contains(i))continue;var p=mesh.Positions[i];int n=g.Positions.Count;g.Positions.Add(p+new Vector3D(r,0,0));g.Positions.Add(p+new Vector3D(-r,0,0));g.Positions.Add(p+new Vector3D(0,r,0));g.Positions.Add(p+new Vector3D(0,-r,0));g.Positions.Add(p+new Vector3D(0,0,r));g.Positions.Add(p+new Vector3D(0,0,-r));foreach(int k in new[]{0,2,4,2,1,4,1,3,4,3,0,4,2,0,5,1,2,5,3,1,5,0,3,5})g.TriangleIndices.Add(n+k);}g.Freeze();return g;}
  void PreviewClean(){
