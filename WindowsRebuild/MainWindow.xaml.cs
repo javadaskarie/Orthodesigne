@@ -95,7 +95,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  }
  }
  Vector3D ViewUp(int i)=>i==1?new Vector3D(0,directions[i].Z>0?1:-1,0):new Vector3D(0,0,1);
- void SetView(int i,string name){directions[i]=name switch{"Top"=>new Vector3D(0,0,1),"Bottom"=>new Vector3D(0,0,-1),"Front"=>new Vector3D(0,-1,0),"Back"=>new Vector3D(0,1,0),"Medial"=>new Vector3D(-1,0,0),_=>new Vector3D(1,0,0)};if(i==3&&anatomicalLateralSign!=0)directions[i]*=anatomicalLateralSign;viewLabels[i].Text=name;if(ports[i].Camera is OrthographicCamera camera){double distance=Math.Max(1,(camera.Position-scanCenter).Length);var dir=directions[i];dir.Normalize();camera.Position=scanCenter+dir*distance;camera.LookDirection=scanCenter-camera.Position;camera.UpDirection=ViewUp(i);}}
+ void SetView(int i,string name){directions[i]=name switch{"Top"=>new Vector3D(0,0,1),"Bottom"=>new Vector3D(0,0,-1),"Front"=>new Vector3D(0,-1,0),"Back"=>new Vector3D(0,1,0),"Medial"=>new Vector3D(-1,0,0),_=>new Vector3D(1,0,0)};if((name=="Lateral"||name=="Medial")&&anatomicalLateralSign!=0)directions[i]*=anatomicalLateralSign;viewLabels[i].Text=name;if(ports[i].Camera is OrthographicCamera camera){double distance=Math.Max(1,(camera.Position-scanCenter).Length);var dir=directions[i];dir.Normalize();camera.Position=scanCenter+dir*distance;camera.LookDirection=scanCenter-camera.Position;camera.UpDirection=ViewUp(i);}}
  void ResetViewDirections(){if(expandedView>=0)ToggleView(expandedView);directions[0]=new(1,-1,1);directions[1]=new(0,0,1);directions[2]=new(0,-1,0);directions[3]=new(1,0,0);string[] names={"Perspective","Top","Front","Lateral"};for(int i=0;i<4;i++)viewLabels[i].Text=names[i];}
  readonly EditHistory editHistory=new();
  void SetupEditingToolbar(){
@@ -157,6 +157,35 @@ bool TryHandAlignment(MeshGeometry3D mesh, Vector3D up, Vector3D side, Vector3D 
  anatomicalWarning="Possible upper limb: left/right uncertain; verify palm and thumb direction.";
  return false;
 }
+// Independent foot profile: broad forefoot, narrow heel, flattened plantar axis.
+bool TryFootAlignment(Vector3D up, Vector3D side, Vector3D front, System.Collections.Generic.List<Vector3D> samples,double lo,double hi){
+ double length=hi-lo;
+ if(length<90||length>380)return false;
+ double Q(System.Collections.Generic.List<double> v,double f){v.Sort();return v[(int)(f*(v.Count-1))];}
+ double Width(double a,double b,Vector3D axis){
+ var v=new System.Collections.Generic.List<double>();
+ foreach(var p in samples){double h=(Vector3D.DotProduct(p,up)-lo)/length;if(h>=a&&h<=b)v.Add(Vector3D.DotProduct(p,axis));}
+ return v.Count<30?0:Q(v,.95)-Q(v,.05);}
+ double heel=Width(.05,.25,side), fore=Width(.65,.85,side);
+ if(heel>fore){up=-up;double t=lo;lo=-hi;hi=-t; t=heel;heel=fore;fore=t;}
+ double depth=Width(.25,.75,front);
+ if(heel<25||fore<45||fore/heel<1.2||fore/length<.25||fore/length>.65||depth<10||depth>fore*.8)return false;
+ // Estimate hallux side from the distal toe envelope; reject weak asymmetry.
+ var left=new System.Collections.Generic.List<double>();var right=new System.Collections.Generic.List<double>();var mid=new System.Collections.Generic.List<double>();
+ foreach(var p in samples){double h=(Vector3D.DotProduct(p,up)-lo)/length;if(h>.65&&h<.85)mid.Add(Vector3D.DotProduct(p,side));}
+ if(mid.Count<30)return false;double center=Q(mid,.5);
+ foreach(var p in samples){double h=(Vector3D.DotProduct(p,up)-lo)/length;if(h>.75){if(Vector3D.DotProduct(p,side)<center)left.Add(h);else right.Add(h);}}
+ if(left.Count<30||right.Count<30)return false;
+ double delta=Q(right,.95)-Q(left,.95);
+ if(Math.Abs(delta)<.035)return false;
+ // Keep the original mesh handedness; plantar/dorsal polarity needs verification.
+ front=Vector3D.CrossProduct(side,up);front.Normalize();
+ baseAlignment=new Matrix3D(side.X,-up.X,front.X,0,side.Y,-up.Y,front.Y,0,side.Z,-up.Z,front.Z,0,0,0,0,1);
+ anatomicalLateralSign=delta>0?-1:1;
+ anatomicalWarning="Possible foot: toe direction and hallux side estimated; verify sole and left/right.";
+ Status.Text=anatomicalWarning;
+ return true;
+}
 string anatomicalWarning="";
 void AutoAlign(MeshGeometry3D mesh){
 upperLimbCandidate=false; anatomicalLateralSign=0; anatomicalWarning=""; var p=mesh.Positions; int step=Math.Max(1,p.Count/20000); Vector3D mean=new(); int n=0;
@@ -176,6 +205,7 @@ if(EndCount(true)<EndCount(false))up=-up;
 lo=Quant(Heights(),.01);hi=Quant(Heights(),.99);
 front=Vector3D.CrossProduct(side,up);front.Normalize();
 double Profile(double low,double high){var values=new System.Collections.Generic.List<double>();foreach(var d in samples){double h=(Vector3D.DotProduct(d,up)-lo)/(hi-lo);if(h>=low&&h<=high)values.Add(Vector3D.DotProduct(d,front));}return values.Count>0?Quant(values.ToArray(),.5):0;}
+if(TryFootAlignment(up,side,front,samples,lo,hi))return;
 TryHandAlignment(mesh,up,side,front,samples,lo,hi);
 double faceOffset=Profile(.90,1.02)-Profile(.68,.78);
 if(faceOffset<0){front=-front;side=-side;}
