@@ -115,7 +115,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  Set(after);editHistory.Record(()=>Set(before),()=>Set(after));
  }
  void Exit(object s,RoutedEventArgs e)=>Close();
- void OpenScan(object s,RoutedEventArgs e){var d=new Microsoft.Win32.OpenFileDialog{Filter="Scan files (*.stl;*.obj;*.ply)|*.stl;*.obj;*.ply|STL|*.stl|OBJ|*.obj|PLY|*.ply"};if(d.ShowDialog()!=true)return;try{var mesh=ScanReader.Load(d.FileName); uint n=(uint)(mesh.TriangleIndices.Count/3); if(n==0)throw new InvalidDataException("Scan contains no triangles.");mesh.Freeze();editHistory.Clear();activeMesh=mesh;displayMode="High Detail";ModePicker.SelectedIndex=0;var b=mesh.Bounds;var c=new Point3D(b.X+b.SizeX/2,b.Y+b.SizeY/2,b.Z+b.SizeZ/2);double size=Math.Max(1,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ)));baseAlignment=Matrix3D.Identity;orientation=Quaternion.Identity;scanLoaded=true;var mat=new DiffuseMaterial(scanBrush);var model=new GeometryModel3D(mesh,mat){BackMaterial=mat};model.Freeze();ResetViewDirections();for(int i=0;i<4;i++){var dir=directions[i];dir.Normalize();var up=ViewUp(i);var pos=scanCenter+dir*size*3;ports[i].Camera=i==0?new PerspectiveCamera(pos,scanCenter-pos,up,45):new OrthographicCamera(pos,scanCenter-pos,up,size*2);ports[i].Children.Clear();ports[i].Children.Add(new ModelVisual3D{Content=new AmbientLight(Color.FromRgb(85,85,85))});foreach(var lightDir in new Vector3D[]{new(1,0,0),new(-1,0,0),new(0,1,0),new(0,-1,0),new(0,0,1),new(0,0,-1)}) ports[i].Children.Add(new ModelVisual3D{Content=new DirectionalLight(Color.FromRgb(105,105,105),lightDir)});scanVisuals[i]=new ModelVisual3D{Content=model};ports[i].Children.Add(scanVisuals[i]);}Layers.Items.Clear();Layers.Items.Add(Path.GetFileName(d.FileName));Properties.Text=$"{n:N0} triangles";AutoAlign(mesh);if(upperLimbCandidate)SetView(3,"Lateral");ApplyOrientation();RefreshDisplay();UpdateGrids();}catch(Exception ex){MessageBox.Show(ex.Message);}}
+ void OpenScan(object s,RoutedEventArgs e){var d=new Microsoft.Win32.OpenFileDialog{Filter="Scan files (*.stl;*.obj;*.ply)|*.stl;*.obj;*.ply|STL|*.stl|OBJ|*.obj|PLY|*.ply"};if(d.ShowDialog()!=true)return;try{var mesh=ScanReader.Load(d.FileName); uint n=(uint)(mesh.TriangleIndices.Count/3); if(n==0)throw new InvalidDataException("Scan contains no triangles.");mesh.Freeze();editHistory.Clear();activeMesh=mesh;displayMode="High Detail";ModePicker.SelectedIndex=0;var b=mesh.Bounds;var c=new Point3D(b.X+b.SizeX/2,b.Y+b.SizeY/2,b.Z+b.SizeZ/2);double size=Math.Max(1,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ)));baseAlignment=Matrix3D.Identity;orientation=Quaternion.Identity;scanLoaded=true;var mat=new DiffuseMaterial(scanBrush);var model=new GeometryModel3D(mesh,mat){BackMaterial=mat};model.Freeze();ResetViewDirections();for(int i=0;i<4;i++){var dir=directions[i];dir.Normalize();var up=ViewUp(i);var pos=scanCenter+dir*size*3;ports[i].Camera=i==0?new PerspectiveCamera(pos,scanCenter-pos,up,45):new OrthographicCamera(pos,scanCenter-pos,up,size*2);ports[i].Children.Clear();ports[i].Children.Add(new ModelVisual3D{Content=new AmbientLight(Color.FromRgb(85,85,85))});foreach(var lightDir in new Vector3D[]{new(1,0,0),new(-1,0,0),new(0,1,0),new(0,-1,0),new(0,0,1),new(0,0,-1)}) ports[i].Children.Add(new ModelVisual3D{Content=new DirectionalLight(Color.FromRgb(105,105,105),lightDir)});scanVisuals[i]=new ModelVisual3D{Content=model};ports[i].Children.Add(scanVisuals[i]);}Layers.Items.Clear();Layers.Items.Add(Path.GetFileName(d.FileName));Properties.Text=$"{n:N0} triangles";AutoAlign(mesh);if(upperLimbCandidate||anatomicalLateralSign!=0)SetView(3,"Lateral");ApplyOrientation();RefreshDisplay();UpdateGrids();}catch(Exception ex){MessageBox.Show(ex.Message);}}
 void Theme(object s,RoutedEventArgs e){
 var item=(MenuItem)s;string name=(string)item.Header;
 var color=(Color)ColorConverter.ConvertFromString(name switch{"Cream"=>"#E8D9BF","White"=>"#F8F4EA","Gray"=>"#999DA5","Black"=>"#17191F","Blue"=>"#9299D0","Purple"=>"#9562B7",_=>"#E8D9BF"});
@@ -202,10 +202,33 @@ bool TryFootAlignment(Vector3D up, Vector3D side, Vector3D front, System.Collect
  if(left.Count<30||right.Count<30)return false;
  double delta=Q(right,.95)-Q(left,.95);
  if(Math.Abs(delta)<.035)return false;
- // Keep the original mesh handedness; plantar/dorsal polarity needs verification.
- front=Vector3D.CrossProduct(side,up);front.Normalize();
- baseAlignment=new Matrix3D(side.X,-up.X,front.X,0,side.Y,-up.Y,front.Y,0,side.Z,-up.Z,front.Z,0,0,0,0,1);
- anatomicalLateralSign=delta>0?-1:1;
+ // Fit the plantar support plane from heel and forefoot, then construct a proper rotation.
+ front=Vector3D.CrossProduct(up,side);front.Normalize();
+ var central=new System.Collections.Generic.List<double>();
+ foreach(var p in samples){double h=(Vector3D.DotProduct(p,up)-lo)/length;if(h>.15&&h<.85)central.Add(Vector3D.DotProduct(p,front));}
+ if(central.Count<60)return false;
+ double bottom=Q(central,.05),middle=Q(central,.5),top=Q(central,.95);
+ if(middle-bottom>top-middle)front=-front;
+ Vector3D Patch(double a,double b,int half){
+ var pts=new System.Collections.Generic.List<Vector3D>();var heights=new System.Collections.Generic.List<double>();
+ foreach(var p in samples){double h=(Vector3D.DotProduct(p,up)-lo)/length;double x=Vector3D.DotProduct(p,side);if(h>=a&&h<=b&&(half==0||(half<0?x<center:x>=center))){pts.Add(p);heights.Add(Vector3D.DotProduct(p,front));}}
+ if(pts.Count<20)return new Vector3D(double.NaN,0,0);
+ double cut=Q(heights,.15);Vector3D sum=new();int count=0;
+ foreach(var p in pts)if(Vector3D.DotProduct(p,front)<=cut){sum+=p;count++;}
+ return sum/count;
+ }
+ var heelPoint=Patch(.05,.25,0);var leftPoint=Patch(.60,.85,-1);var rightPoint=Patch(.60,.85,1);
+ if(double.IsNaN(heelPoint.X)||double.IsNaN(leftPoint.X)||double.IsNaN(rightPoint.X))return false;
+ var longitudinal=(leftPoint+rightPoint)*.5-heelPoint;
+ var normal=Vector3D.CrossProduct(longitudinal,rightPoint-leftPoint);
+ if(normal.LengthSquared<1e-8)return false;normal.Normalize();
+ if(Vector3D.DotProduct(normal,front)<0)normal=-normal;
+ if(Vector3D.DotProduct(normal,front)<.75)return false;
+ longitudinal-=normal*Vector3D.DotProduct(longitudinal,normal);longitudinal.Normalize();
+ var xAxis=Vector3D.CrossProduct(normal,longitudinal);xAxis.Normalize();
+ baseAlignment=new Matrix3D(xAxis.X,-longitudinal.X,normal.X,0,xAxis.Y,-longitudinal.Y,normal.Y,0,xAxis.Z,-longitudinal.Z,normal.Z,0,0,0,0,1);
+ // Hallux is medial; the lateral camera is on the opposite side.
+ anatomicalLateralSign=(delta*Vector3D.DotProduct(side,xAxis)>0)?-1:1;
  anatomicalWarning="Possible foot: toe direction and hallux side estimated; verify sole and left/right.";
  Status.Text=anatomicalWarning;
  return true;
