@@ -411,3 +411,4 @@ if(residual.Length>tolerance)throw new InvalidDataException("Scan origin verific
 var t=new MatrixTransform3D(m);t.Freeze();foreach(var visual in scanVisuals)if(visual!=null)visual.Transform=t;
 Status.Text=upperLimbCandidate?"Hand base on XY plane | original file unchanged":"Scan centered at world origin | original file unchanged";}
 }
+// Build checkpoint: manual Clean Scan; no automatic cleanup added.
