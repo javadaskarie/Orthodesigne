@@ -28,7 +28,7 @@ jobs:
           [Setup]
           AppId=OrthoDesign.Windows
           AppName=OrthoDesign
-          AppVersion=36
+          AppVersion=36.4
           DefaultDirName={localappdata}\Programs\OrthoDesign
           DefaultGroupName=OrthoDesign
           PrivilegesRequired=lowest
