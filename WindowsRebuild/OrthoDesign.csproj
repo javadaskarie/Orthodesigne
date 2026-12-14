@@ -1,1 +1,7 @@
-<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWPF>true</UseWPF><Nullable>enable</Nullable><AssemblyName>OrthoDesign</AssemblyName></PropertyGroup></Project>
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWPF>true</UseWPF><Nullable>enable</Nullable><AssemblyName>OrthoDesign</AssemblyName></PropertyGroup>  <PropertyGroup Condition="Exists('Assets/OrthoDesign.ico')">
+    <ApplicationIcon>Assets/OrthoDesign.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('Assets/OrthoDesign-logo.png')">
+    <Resource Include="Assets/OrthoDesign-logo.png" />
+  </ItemGroup>
+</Project>
