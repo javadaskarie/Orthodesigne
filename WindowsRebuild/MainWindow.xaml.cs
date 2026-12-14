@@ -160,7 +160,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  ButtonFor("Clear Selection",DeleteClean);ButtonFor("Undo",()=>editHistory.Undo());ButtonFor("Redo",()=>editHistory.Redo());
  panel.Children.Add(new TextBlock{Text="Drag shapes; polygon: click vertices, double-click to finish.",TextWrapping=TextWrapping.Wrap});
  }
- void ClearClean(){ResetCleanGuides();bool hadSelection=selected.Count>0;selected.Clear();if(hadSelection)RefreshDisplay();for(int i=0;i<4;i++)if(selectionVisuals[i]!=null){ports[i].Children.Remove(selectionVisuals[i]);selectionVisuals[i]=null;}}
+ void ClearClean(){previewRevision++;ResetCleanGuides();bool hadSelection=selected.Count>0;selected.Clear();if(hadSelection)RefreshDisplay();for(int i=0;i<4;i++)if(selectionVisuals[i]!=null){ports[i].Children.Remove(selectionVisuals[i]);selectionVisuals[i]=null;}}
  Point? ProjectClean(int i,Point3D p){
  var port=ports[i];if(port.Camera is not ProjectionCamera c||port.ActualWidth<=0)return null;
  p=scanVisuals[i].Transform.Transform(p);var f=c.LookDirection;f.Normalize();var right=Vector3D.CrossProduct(f,c.UpDirection);right.Normalize();var up=Vector3D.CrossProduct(right,f);var d=p-c.Position;double depth=Vector3D.DotProduct(d,f);
@@ -188,17 +188,29 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  while(queue.Count>0){int j=queue.Dequeue();selected.Add(j);var p=points[j];var (x,y,z)=Cell(p);for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++)for(int c=-1;c<=1;c++){if(!cells.TryGetValue((x+a,y+b,z+c),out var list))continue;foreach(int k in list){if(seen[k]||(points[k]-p).LengthSquared>r2)continue;seen[k]=true;queue.Enqueue(k);}}}
  }
  MeshGeometry3D PointMarkers(MeshGeometry3D mesh,System.Collections.Generic.HashSet<int> mask){var g=new MeshGeometry3D();var b=mesh.Bounds;double r=Math.Max(.00001,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ))*.001);for(int i=0;i<mesh.Positions.Count;i++){if(mask!=null&&!mask.Contains(i))continue;var p=mesh.Positions[i];int n=g.Positions.Count;g.Positions.Add(p+new Vector3D(r,0,0));g.Positions.Add(p+new Vector3D(-r,0,0));g.Positions.Add(p+new Vector3D(0,r,0));g.Positions.Add(p+new Vector3D(0,-r,0));g.Positions.Add(p+new Vector3D(0,0,r));g.Positions.Add(p+new Vector3D(0,0,-r));foreach(int k in new[]{0,2,4,2,1,4,1,3,4,3,0,4,2,0,5,1,2,5,3,1,5,0,3,5})g.TriangleIndices.Add(n+k);}g.Freeze();return g;}
- void PreviewClean(){
+ int previewRevision;
+ async void PreviewClean(){
  if(activeMesh==null)return;
+ int revision=++previewRevision;
+ var mesh=activeMesh;
+ if(!mesh.IsFrozen){mesh=mesh.Clone();mesh.Freeze();}
+ var source=activeMesh;
+ var mask=new System.Collections.Generic.HashSet<int>(selected);
+ var brush=scanBrush.CloneCurrentValue();brush.Freeze();
+ Status.Text="Preparing selection preview...";
+ try{
+ var group=await System.Threading.Tasks.Task.Run(()=>{
  // Partition the actual displayed mesh rather than overlaying coplanar faces.
- var kept=new MeshGeometry3D();var marked=new MeshGeometry3D();var t=activeMesh.TriangleIndices;
- if(t.Count>0){kept.Positions=activeMesh.Positions;marked.Positions=activeMesh.Positions;
- for(int j=0;j+2<t.Count;j+=3){var target=selected.Contains(t[j])||selected.Contains(t[j+1])||selected.Contains(t[j+2])?marked:kept;target.TriangleIndices.Add(t[j]);target.TriangleIndices.Add(t[j+1]);target.TriangleIndices.Add(t[j+2]);}}
- else{var rest=new System.Collections.Generic.HashSet<int>();for(int j=0;j<activeMesh.Positions.Count;j++)if(!selected.Contains(j))rest.Add(j);kept=PointMarkers(activeMesh,rest);marked=PointMarkers(activeMesh,selected);}
- kept.Freeze();marked.Freeze();var normal=new DiffuseMaterial(scanBrush);var red=new EmissiveMaterial(Brushes.Red);
- var group=new Model3DGroup();group.Children.Add(new GeometryModel3D(kept,normal){BackMaterial=normal});group.Children.Add(new GeometryModel3D(marked,red){BackMaterial=red});group.Freeze();
+ var kept=new MeshGeometry3D();var marked=new MeshGeometry3D();var t=mesh.TriangleIndices;
+ if(t.Count>0){kept.Positions=mesh.Positions;marked.Positions=mesh.Positions;
+ for(int j=0;j+2<t.Count;j+=3){var target=mask.Contains(t[j])||mask.Contains(t[j+1])||mask.Contains(t[j+2])?marked:kept;target.TriangleIndices.Add(t[j]);target.TriangleIndices.Add(t[j+1]);target.TriangleIndices.Add(t[j+2]);}}
+ else{var rest=new System.Collections.Generic.HashSet<int>();for(int j=0;j<mesh.Positions.Count;j++)if(!mask.Contains(j))rest.Add(j);kept=PointMarkers(mesh,rest);marked=PointMarkers(mesh,mask);}
+ kept.Freeze();marked.Freeze();var normal=new DiffuseMaterial(brush);var red=new EmissiveMaterial(Brushes.Red);
+ var group=new Model3DGroup();group.Children.Add(new GeometryModel3D(kept,normal){BackMaterial=normal});group.Children.Add(new GeometryModel3D(marked,red){BackMaterial=red});group.Freeze();return group;});
+ if(revision!=previewRevision||!ReferenceEquals(source,activeMesh)||!selected.SetEquals(mask))return;
  for(int i=0;i<4;i++){if(selectionVisuals[i]!=null){ports[i].Children.Remove(selectionVisuals[i]);selectionVisuals[i]=null;}scanVisuals[i].Content=group;}
  Status.Text=selected.Count+" vertices selected | Clear Selection deletes highlighted area";
+ }catch(Exception ex){if(revision==previewRevision)Status.Text="Selection preview failed: "+ex.Message;}
  }
  void DeleteClean(){
  if(activeMesh==null||selected.Count==0)return;var old=activeMesh;var g=new MeshGeometry3D();var map=new System.Collections.Generic.Dictionary<int,int>();var oldColors=ScanReader.Colors.ToArray();var newColors=new System.Collections.Generic.List<Color?>();var t=old.TriangleIndices;
