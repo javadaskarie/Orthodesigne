@@ -2,16 +2,20 @@ using System; using System.IO; using System.Windows; using System.Windows.Contro
 namespace OrthoDesign;
 public partial class MainWindow : Window {
  string displayMode="High Detail"; MeshGeometry3D? activeMesh;
+ MeshGeometry3D? renderCacheSource, wireRenderCache, pointRenderCache;
  void DisplayMode(object s,RoutedEventArgs e){if(s is MenuItem item && item.Tag is string mode){displayMode=mode;ModePicker.SelectedItem=mode;RefreshDisplay();}}
  void PickMode(object s,SelectionChangedEventArgs e){if(ModePicker.SelectedItem is string mode && mode!=displayMode){displayMode=mode;RefreshDisplay();}}
  void RefreshDisplay(){if(activeMesh==null)return;if(selected.Count>0){PreviewClean();return;}if(activeMesh.TriangleIndices.Count==0){var points=PointMarkers(activeMesh,null);var material=new DiffuseMaterial(scanBrush);var pm=new GeometryModel3D(points,material){BackMaterial=material};pm.Freeze();foreach(var v in scanVisuals)if(v!=null)v.Content=pm;return;}if(displayMode=="Original Scan Color"){if(ShowOriginalColors())return;Status.Text="No supported original scan colors; showing standard material";}var mat=new MaterialGroup();mat.Children.Add(new DiffuseMaterial(scanBrush));if(displayMode=="Rendered")mat.Children.Add(new SpecularMaterial(Brushes.White,32));if(displayMode=="High Detail")mat.Children.Add(new SpecularMaterial(Brushes.Gray,12));var geometry=activeMesh;
 if(displayMode=="Mesh"||displayMode=="Point Cloud"){
+if(!ReferenceEquals(renderCacheSource,activeMesh)||!activeMesh.IsFrozen){renderCacheSource=activeMesh.IsFrozen?activeMesh:null;wireRenderCache=null;pointRenderCache=null;}
+var cached=displayMode=="Mesh"?wireRenderCache:pointRenderCache;
+if(cached!=null){geometry=cached;}else{
 var g=new MeshGeometry3D();var b=activeMesh.Bounds;double r=Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ))*.0007;
 void Tri(Point3D a,Point3D b,Point3D c){int n=g.Positions.Count;g.Positions.Add(a);g.Positions.Add(b);g.Positions.Add(c);g.TriangleIndices.Add(n);g.TriangleIndices.Add(n+1);g.TriangleIndices.Add(n+2);}
 void Edge(Point3D a,Point3D b){var d=b-a;if(d.LengthSquared<1e-20)return;d.Normalize();var u=Vector3D.CrossProduct(d,new Vector3D(0,0,1));if(u.LengthSquared<.01)u=Vector3D.CrossProduct(d,new Vector3D(0,1,0));u.Normalize();u*=r;var v=Vector3D.CrossProduct(d,u);Tri(a-u,b-u,b+u);Tri(a-u,b+u,a+u);Tri(a-v,b-v,b+v);Tri(a-v,b+v,a+v);}
 if(displayMode=="Mesh"){var seen=new System.Collections.Generic.HashSet<(int,int)>();void Add(int a,int b){if(seen.Add((Math.Min(a,b),Math.Max(a,b))))Edge(activeMesh.Positions[a],activeMesh.Positions[b]);}var t=activeMesh.TriangleIndices;for(int i=0;i+2<t.Count;i+=3){Add(t[i],t[i+1]);Add(t[i+1],t[i+2]);Add(t[i+2],t[i]);}}
 else{foreach(var p in activeMesh.Positions){var x=new Vector3D(r,0,0);var y=new Vector3D(0,r,0);var z=new Vector3D(0,0,r);Tri(p-x,p+x,p+y);Tri(p-x,p+x,p-y);Tri(p-x,p+x,p+z);Tri(p-x,p+x,p-z);Tri(p-y,p+y,p+z);Tri(p-y,p+y,p-z);}}
-g.Freeze();geometry=g;}
+g.Freeze();geometry=g;if(activeMesh.IsFrozen){if(displayMode=="Mesh")wireRenderCache=g;else pointRenderCache=g;}}}
 var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();foreach(var v in scanVisuals)if(v!=null)v.Content=model;Status.Text=displayMode=="Original Scan Color"?"No supported original scan colors; showing standard material":string.IsNullOrEmpty(anatomicalWarning)?displayMode:anatomicalWarning;}
  bool ShowOriginalColors(){
  if(activeMesh==null||ScanReader.Colors.Count!=activeMesh.Positions.Count||ScanReader.Colors.Exists(c=>!c.HasValue))return false;
