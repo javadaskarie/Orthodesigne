@@ -157,7 +157,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  tools.SelectionChanged+=(o,e)=>{if(tools.SelectedItem is string name){cleanTool=name;ResetCleanGuides();Activate(true);diameterPanel.Visibility=name=="Brush"||name=="Circle"?Visibility.Visible:Visibility.Collapsed;if(name=="Brush"||name=="Circle"){slider.Value=name=="Brush"?brushSize:circleSize;diameterLabel.Text="Diameter: "+slider.Value.ToString("F0")+" px";}clusterPanel.Visibility=name=="Connected"?Visibility.Visible:Visibility.Collapsed;reverse.Visibility=name=="Line Cut"?Visibility.Visible:Visibility.Collapsed;}};
  void ButtonFor(string name,Action action){var button=new Button{Content=name};button.Click+=(o,e)=>action();panel.Children.Add(button);}
  ButtonFor("Invert selection",()=>{if(activeMesh==null)return;for(int i=0;i<activeMesh.Positions.Count;i++)if(!selected.Remove(i))selected.Add(i);PreviewClean();});
- ButtonFor("Clear Selection",DeleteClean);ButtonFor("Undo",()=>editHistory.Undo());ButtonFor("Redo",()=>editHistory.Redo());
+ ButtonFor("Clear Selection",DeleteClean);PreviewKeyDown+=(o,e)=>{if(e.Key==System.Windows.Input.Key.Delete&&cleaning&&selected.Count>0&&System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.None&&!(e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase)){e.Handled=true;if(!e.IsRepeat)DeleteClean();}};ButtonFor("Undo",()=>editHistory.Undo());ButtonFor("Redo",()=>editHistory.Redo());
  panel.Children.Add(new TextBlock{Text="Drag shapes; polygon: click vertices, double-click to finish.",TextWrapping=TextWrapping.Wrap});
  }
  void ClearClean(){previewRevision++;ResetCleanGuides();bool hadSelection=selected.Count>0;selected.Clear();if(hadSelection)RefreshDisplay();for(int i=0;i<4;i++)if(selectionVisuals[i]!=null){ports[i].Children.Remove(selectionVisuals[i]);selectionVisuals[i]=null;}}
@@ -212,12 +212,18 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  Status.Text=selected.Count+" vertices selected | Clear Selection deletes highlighted area";
  }catch(Exception ex){if(revision==previewRevision)Status.Text="Selection preview failed: "+ex.Message;}
  }
- void DeleteClean(){
- if(activeMesh==null||selected.Count==0)return;var old=activeMesh;var g=new MeshGeometry3D();var map=new System.Collections.Generic.Dictionary<int,int>();var oldColors=ScanReader.Colors.ToArray();var newColors=new System.Collections.Generic.List<Color?>();var t=old.TriangleIndices;
- for(int j=0;j+2<t.Count;j+=3){if(selected.Contains(t[j])||selected.Contains(t[j+1])||selected.Contains(t[j+2]))continue;for(int k=0;k<3;k++){int v=t[j+k];if(!map.TryGetValue(v,out int n)){n=g.Positions.Count;map[v]=n;g.Positions.Add(old.Positions[v]);if(oldColors.Length==old.Positions.Count)newColors.Add(oldColors[v]);}g.TriangleIndices.Add(n);}}
- if(t.Count==0){for(int j=0;j<old.Positions.Count;j++){if(selected.Contains(j))continue;g.Positions.Add(old.Positions[j]);if(oldColors.Length==old.Positions.Count)newColors.Add(oldColors[j]);}}if(g.Positions.Count==0){Status.Text="Cannot delete entire scan";return;}g.Freeze();
- void Set(MeshGeometry3D mesh,System.Collections.Generic.IEnumerable<Color?> colors){ClearClean();activeMesh=mesh;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(colors);Properties.Text=mesh.TriangleIndices.Count==0?mesh.Positions.Count.ToString("N0")+" points":(mesh.TriangleIndices.Count/3).ToString("N0")+" triangles";RefreshDisplay();}
- Set(g,newColors);editHistory.Record(()=>Set(old,oldColors),()=>Set(g,newColors));
+ bool deletingClean;
+ async void DeleteClean(){
+ if(deletingClean||activeMesh==null||selected.Count==0)return;
+ deletingClean=true;try{var old=activeMesh;var source=old.IsFrozen?old:old.Clone();if(!source.IsFrozen)source.Freeze();var mask=new System.Collections.Generic.HashSet<int>(selected);var revision=++previewRevision;var oldColors=ScanReader.Colors.ToArray();Status.Text="Deleting selection...";
+ var result=await System.Threading.Tasks.Task.Run(()=>{var g=new MeshGeometry3D();var map=new System.Collections.Generic.Dictionary<int,int>();var newColors=new System.Collections.Generic.List<Color?>();var t=source.TriangleIndices;
+ for(int j=0;j+2<t.Count;j+=3){if(mask.Contains(t[j])||mask.Contains(t[j+1])||mask.Contains(t[j+2]))continue;for(int k=0;k<3;k++){int v=t[j+k];if(!map.TryGetValue(v,out int n)){n=g.Positions.Count;map[v]=n;g.Positions.Add(source.Positions[v]);if(oldColors.Length==source.Positions.Count)newColors.Add(oldColors[v]);}g.TriangleIndices.Add(n);}}
+ if(t.Count==0){for(int j=0;j<source.Positions.Count;j++){if(mask.Contains(j))continue;g.Positions.Add(source.Positions[j]);if(oldColors.Length==source.Positions.Count)newColors.Add(oldColors[j]);}}g.Freeze();return (mesh:g,colors:newColors);});
+ if(!ReferenceEquals(activeMesh,old)||revision!=previewRevision||!selected.SetEquals(mask))return;
+ var g=result.mesh;var newColors=result.colors;if(g.Positions.Count==0){Status.Text="Cannot delete entire scan";return;}
+ void Set(MeshGeometry3D mesh,System.Collections.Generic.IEnumerable<Color?> colors){previewRevision++;ResetCleanGuides();selected.Clear();for(int i=0;i<4;i++)if(selectionVisuals[i]!=null){ports[i].Children.Remove(selectionVisuals[i]);selectionVisuals[i]=null;}activeMesh=mesh;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(colors);Properties.Text=mesh.TriangleIndices.Count==0?mesh.Positions.Count.ToString("N0")+" points":(mesh.TriangleIndices.Count/3).ToString("N0")+" triangles";RefreshDisplay();}
+ Set(g,newColors);editHistory.Record(()=>Set(old,oldColors),()=>Set(g,newColors));Status.Text="Selection deleted";
+ }catch(Exception ex){Status.Text="Delete failed: "+ex.Message;}finally{deletingClean=false;}
  }
  readonly EditHistory editHistory=new();
  void SetupEditingToolbar(){
