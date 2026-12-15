@@ -37,8 +37,8 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  Icon=bitmap;
  var root=(DockPanel)Content;var bar=(StackPanel)root.Children[1];root.Children.RemoveAt(1);
  var header=new DockPanel{Background=(Brush)Resources["ChromeFace"]};DockPanel.SetDock(header,Dock.Top);
- var logo=new Border{Width=72,Height=72,Margin=new Thickness(6),Padding=new Thickness(3),CornerRadius=new CornerRadius(5),BorderThickness=new Thickness(2),BorderBrush=(Brush)Resources["ChromeEdge"],Background=(Brush)Resources["ChromeFace"],Child=new Image{Source=bitmap,Stretch=Stretch.Uniform},Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=5,ShadowDepth=2,Opacity=.35}};
- DockPanel.SetDock(logo,Dock.Right);header.Children.Add(logo);header.Children.Add(bar);root.Children.Insert(1,header);
+ var logo=new Border{Width=72,Height=72,Margin=new Thickness(6),Padding=new Thickness(3),CornerRadius=new CornerRadius(5),BorderThickness=new Thickness(2),BorderBrush=(Brush)Resources["ChromeEdge"],Background=(Brush)Resources["ChromeFace"],Child=new Image{Source=bitmap,Stretch=Stretch.Uniform},Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=8,ShadowDepth=3,Opacity=.45}};
+ DockPanel.SetDock(logo,Dock.Left);header.Children.Add(logo);header.Children.Add(bar);root.Children.Insert(1,header);
  }catch(IOException){}catch(InvalidOperationException){}
  }
  void FitStartupGrid(){
