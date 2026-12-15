@@ -46,7 +46,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  double radius=2000;
  for(int i=0;i<4;i++){
  var port=ports[i]; double aspect=Math.Max(.01,port.ActualWidth/Math.Max(1,port.ActualHeight));
- if(port.Camera is OrthographicCamera oc)oc.Width=2*radius*.98*Math.Min(1,aspect);
+ if(port.Camera is OrthographicCamera oc)oc.Width=2*radius*.98*Math.Min(1,aspect)/1.125;
  else if(port.Camera is PerspectiveCamera pc){
  var dir=directions[i];dir.Normalize();var forward=-dir;
  var right=Vector3D.CrossProduct(forward,pc.UpDirection);right.Normalize();
