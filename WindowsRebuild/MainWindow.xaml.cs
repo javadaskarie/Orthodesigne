@@ -95,11 +95,11 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  if(cleanTool=="Circle"){Ellipse(p,circleSize,circleSize,fill);return;}
  if(cleanTool=="Select"&&!selecting&&selectStart.HasValue&&selectEnd.HasValue){var a0=selectStart.Value;var b0=selectEnd.Value;var box=new System.Windows.Shapes.Rectangle{Width=Math.Max(2,Math.Abs(a0.X-b0.X)),Height=Math.Max(2,Math.Abs(a0.Y-b0.Y)),StrokeDashArray=new DoubleCollection{4,3},Fill=fill};Canvas.SetLeft(box,Math.Min(a0.X,b0.X));Canvas.SetTop(box,Math.Min(a0.Y,b0.Y));Shape(box);return;}
  if(cleanTool=="Brush"){if(selecting&&stroke.Count>1){var trail=new System.Windows.Shapes.Polyline{Points=new PointCollection(stroke),Stroke=new SolidColorBrush(Color.FromArgb(100,255,200,0)),StrokeThickness=brushSize,StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round};overlay.Children.Add(trail);}Ellipse(p,brushSize,brushSize,fill);return;}
- if(cleanTool=="Connected"){Ellipse(p,40,40,Brushes.Transparent);Line(p-new Vector(8,0),p+new Vector(8,0));Line(p-new Vector(0,8),p+new Vector(0,8));return;}
  if(cleanTool=="Polygon"&&stroke.Count>0){var points=new System.Collections.Generic.List<Point>(stroke){p};Path(points,true);foreach(var q in stroke)Ellipse(q,6,6,ink);return;}
  if(!selecting||stroke.Count==0){Line(p-new Vector(7,0),p+new Vector(7,0));Line(p-new Vector(0,7),p+new Vector(0,7));return;}
  var a=stroke[0];var center=new Point((a.X+p.X)/2,(a.Y+p.Y)/2);double w=Math.Max(2,Math.Abs(a.X-p.X)),h=Math.Max(2,Math.Abs(a.Y-p.Y));
- if(cleanTool=="Line Cut"){Line(a,p);var d=p-a;if(d.LengthSquared>1){d.Normalize();var normal=new Vector(-d.Y,d.X)*(reverseCut?-1:1);var tip=center+normal*24;Line(center,tip);Line(tip,tip-normal*8+d*5);Line(tip,tip-normal*8-d*5);}return;}
+ if(cleanTool=="Line Cut"){Line(a,p);var d=p-a;if(d.LengthSquared>1){d.Normalize();var normal=new Vector(-d.Y,d.X);var tip=center+normal*24;Line(center,tip);Line(tip,tip-normal*8+d*5);Line(tip,tip-normal*8-d*5);}return;}
+ if(cleanTool=="Diamond"){Path(new[]{new Point(center.X,center.Y-h/2),new Point(center.X+w/2,center.Y),new Point(center.X,center.Y+h/2),new Point(center.X-w/2,center.Y)},true);return;}
  if(cleanTool=="Lasso"){var points=new System.Collections.Generic.List<Point>(stroke){p};Path(points,true);return;}
  var rect=new System.Windows.Shapes.Rectangle{Width=w,Height=h,Fill=fill,StrokeDashArray=new DoubleCollection{4,3}};Canvas.SetLeft(rect,center.X-w/2);Canvas.SetTop(rect,center.Y-h/2);Shape(rect);
  }
@@ -139,7 +139,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  readonly ModelVisual3D[] selectionVisuals=new ModelVisual3D[4];
  string cleanTool="Select";
  double brushSize=30, circleSize=80;
- bool reverseCut; bool selectThrough=false; double clusterRadius=2;
+ bool selectThrough=false;
  void SetupCleanPanel(){
  var root=(DockPanel)Content;
  StackPanel left=null;TabControl tabs=null;
@@ -149,12 +149,10 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var toggle=new System.Windows.Controls.Primitives.ToggleButton{Content="Clean Scan",Margin=new Thickness(3),Padding=new Thickness(5)};left.Children.Add(toggle);
  void Activate(bool enabled){if(cleaning!=enabled)ResetCleanGuides();cleaning=enabled;toggle.IsChecked=enabled;foreach(var child in Views.Children)if(child is DockPanel view)view.IsManipulationEnabled=!enabled;Status.Text=enabled?"Clean Scan active: drag with left mouse; right mouse navigates":"Navigation";} toggle.Click+=(o,e)=>{if(toggle.IsChecked==true){tabs.SelectedItem=tab;Activate(true);}else{tabs.SelectedIndex=0;Activate(false);ClearClean();}};tabs.SelectionChanged+=(o,e)=>{if(e.Source==tabs)Activate(tabs.SelectedItem==tab);};
  var nav=new Button{Content="➤ Select",ToolTip="Exit active tool and return to navigation"};left.Children.Insert(0,nav);void Navigate(){Activate(false);tabs.SelectedIndex=0;ResetCleanGuides();Cursor=System.Windows.Input.Cursors.Arrow;}nav.Click+=(o,e)=>Navigate();PreviewKeyDown+=(o,e)=>{if(e.Key==System.Windows.Input.Key.Escape){Navigate();e.Handled=true;}};
- var tools=new ComboBox();foreach(var name in new[]{"Select","Circle","Line Cut","Polygon","Lasso","Brush","Connected"})tools.Items.Add(name);tools.SelectedIndex=0;panel.Children.Add(tools);
+ var tools=new ComboBox();foreach(var name in new[]{"Select","Brush","Line Cut","Circle","Diamond","Polygon","Lasso"})tools.Items.Add(name);tools.SelectedIndex=0;panel.Children.Add(tools);
  var diameterPanel=new StackPanel{Visibility=Visibility.Collapsed};panel.Children.Add(diameterPanel);var diameterLabel=new TextBlock();diameterPanel.Children.Add(diameterLabel);var slider=new Slider{Minimum=5,Maximum=300,Value=30};diameterPanel.Children.Add(slider);slider.ValueChanged+=(o,e)=>{if(cleanTool=="Brush")brushSize=e.NewValue;else if(cleanTool=="Circle")circleSize=e.NewValue;diameterLabel.Text="Diameter: "+e.NewValue.ToString("F0")+" px";};
  var through=new CheckBox{Content="Select Through",IsChecked=false};panel.Children.Add(through);through.Checked+=(o,e)=>selectThrough=true;through.Unchecked+=(o,e)=>selectThrough=false;
- var clusterPanel=new StackPanel{Visibility=Visibility.Collapsed};panel.Children.Add(clusterPanel);clusterPanel.Children.Add(new TextBlock{Text="Point connection radius"});var radius=new Slider{Minimum=.05,Maximum=20,Value=2};clusterPanel.Children.Add(radius);radius.ValueChanged+=(o,e)=>clusterRadius=e.NewValue;
- var reverse=new CheckBox{Content="Reverse line cut",Visibility=Visibility.Collapsed};panel.Children.Add(reverse);reverse.Checked+=(o,e)=>reverseCut=true;reverse.Unchecked+=(o,e)=>reverseCut=false;
- tools.SelectionChanged+=(o,e)=>{if(tools.SelectedItem is string name){cleanTool=name;ResetCleanGuides();Activate(true);diameterPanel.Visibility=name=="Brush"||name=="Circle"?Visibility.Visible:Visibility.Collapsed;if(name=="Brush"||name=="Circle"){slider.Value=name=="Brush"?brushSize:circleSize;diameterLabel.Text="Diameter: "+slider.Value.ToString("F0")+" px";}clusterPanel.Visibility=name=="Connected"?Visibility.Visible:Visibility.Collapsed;reverse.Visibility=name=="Line Cut"?Visibility.Visible:Visibility.Collapsed;}};
+ tools.SelectionChanged+=(o,e)=>{if(tools.SelectedItem is string name){cleanTool=name;ResetCleanGuides();Activate(true);diameterPanel.Visibility=name=="Brush"||name=="Circle"?Visibility.Visible:Visibility.Collapsed;if(name=="Brush"||name=="Circle"){slider.Value=name=="Brush"?brushSize:circleSize;diameterLabel.Text="Diameter: "+slider.Value.ToString("F0")+" px";}}};
  void ButtonFor(string name,Action action){var button=new Button{Content=name};button.Click+=(o,e)=>action();panel.Children.Add(button);}
  ButtonFor("Invert selection",()=>{if(activeMesh==null)return;for(int i=0;i<activeMesh.Positions.Count;i++)if(!selected.Remove(i))selected.Add(i);PreviewClean();});
  ButtonFor("Clear Selection",DeleteClean);PreviewKeyDown+=(o,e)=>{if(e.Key==System.Windows.Input.Key.Delete&&cleaning&&selected.Count>0&&System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.None&&!(e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase)){e.Handled=true;if(!e.IsRepeat)DeleteClean();}};ButtonFor("Undo",()=>editHistory.Undo());ButtonFor("Redo",()=>editHistory.Redo());
@@ -167,25 +165,30 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  if(depth<=0)return null;double scale=c is OrthographicCamera oc?port.ActualWidth/oc.Width:port.ActualWidth/(2*depth*Math.Tan(((PerspectiveCamera)c).FieldOfView*Math.PI/360));
  return new Point(port.ActualWidth/2+Vector3D.DotProduct(d,right)*scale,port.ActualHeight/2-Vector3D.DotProduct(d,up)*scale);
  }
- bool VisibleClean(int i,int vertex,Point screen){var hits=System.Windows.Media.VisualTreeHelper.HitTest(ports[i],screen) as RayMeshGeometry3DHitTestResult;if(hits==null)return false;var p=scanVisuals[i].Transform.Transform(activeMesh.Positions[vertex]);return (hits.PointHit-p).Length<=Math.Max(0.001,activeMesh.Bounds.SizeX+activeMesh.Bounds.SizeY+activeMesh.Bounds.SizeZ)*0.002;}
- void SelectClean(int i,System.Collections.Generic.List<Point> stroke){
- if(activeMesh==null||stroke.Count==0)return;
- double minX=double.PositiveInfinity,minY=double.PositiveInfinity,maxX=double.NegativeInfinity,maxY=double.NegativeInfinity;foreach(var q in stroke){minX=Math.Min(minX,q.X);minY=Math.Min(minY,q.Y);maxX=Math.Max(maxX,q.X);maxY=Math.Max(maxY,q.Y);}
- var a=stroke[0];var b=stroke[stroke.Count-1];var center=new Point((a.X+b.X)/2,(a.Y+b.Y)/2);int nearest=-1;double best=400;
- var port=ports[i];if(port.Camera is not ProjectionCamera camera||port.ActualWidth<=0)return;var transform=scanVisuals[i].Transform.Value;var forward=camera.LookDirection;forward.Normalize();var right=Vector3D.CrossProduct(forward,camera.UpDirection);right.Normalize();var up=Vector3D.CrossProduct(right,forward);var origin=camera.Position;double width=port.ActualWidth,height=port.ActualHeight;double factor=camera is OrthographicCamera ortho?width/ortho.Width:width/(2*Math.Tan(((PerspectiveCamera)camera).FieldOfView*Math.PI/360));bool orthographic=camera is OrthographicCamera; Point? Project(Point3D vertex){var d=transform.Transform(vertex)-origin;double depth=Vector3D.DotProduct(d,forward);if(depth<=0)return null;double scale=orthographic?factor:factor/depth;return new Point(width/2+Vector3D.DotProduct(d,right)*scale,height/2-Vector3D.DotProduct(d,up)*scale);} for(int j=0;j<activeMesh.Positions.Count;j++){var projected=Project(activeMesh.Positions[j]);if(!projected.HasValue)continue;var p=projected.Value;
- if((cleanTool=="Lasso"||cleanTool=="Polygon"||cleanTool=="Brush")&&(p.X<minX-brushSize||p.X>maxX+brushSize||p.Y<minY-brushSize||p.Y>maxY+brushSize))continue;
- if(cleanTool=="Connected"){double dist=(p-b).LengthSquared;if(dist<best){best=dist;nearest=j;}continue;}
- bool hit=cleanTool switch{"Line Cut"=>CleanSelection.OnCutSide(p,a,b,reverseCut),"Polygon" or "Lasso"=>CleanSelection.InPolygon(p,stroke),"Brush"=>CleanSelection.InBrush(p,stroke,brushSize),"Circle"=>(p-b).LengthSquared<=circleSize*circleSize/4,_=>CleanSelection.Contains(CleanShape.Rectangle,p,center,Math.Max(2,Math.Abs(a.X-b.X)),Math.Max(2,Math.Abs(a.Y-b.Y)))};if(hit&&(!selectThrough?VisibleClean(i,j,projected.Value):true))selected.Add(j);}
- if(nearest>=0&&activeMesh.TriangleIndices.Count==0){SelectPointCluster(nearest);}else if(nearest>=0){var parent=new int[activeMesh.Positions.Count];for(int j=0;j<parent.Length;j++)parent[j]=j;int Find(int x){while(parent[x]!=x){parent[x]=parent[parent[x]];x=parent[x];}return x;}void Join(int x,int y){parent[Find(x)]=Find(y);}var t=activeMesh.TriangleIndices;for(int j=0;j+2<t.Count;j+=3){Join(t[j],t[j+1]);Join(t[j],t[j+2]);}int root=Find(nearest);for(int j=0;j<parent.Length;j++)if(Find(j)==root)selected.Add(j);}
- PreviewClean();
- }
- void SelectPointCluster(int seed){
- var points=activeMesh.Positions;double r=clusterRadius,r2=r*r;
- (long,long,long) Cell(Point3D p)=>((long)Math.Floor(p.X/r),(long)Math.Floor(p.Y/r),(long)Math.Floor(p.Z/r));
- var cells=new System.Collections.Generic.Dictionary<(long,long,long),System.Collections.Generic.List<int>>();
- for(int j=0;j<points.Count;j++){var key=Cell(points[j]);if(!cells.TryGetValue(key,out var list)){list=new System.Collections.Generic.List<int>();cells[key]=list;}list.Add(j);}
- var seen=new bool[points.Count];var queue=new System.Collections.Generic.Queue<int>();seen[seed]=true;queue.Enqueue(seed);
- while(queue.Count>0){int j=queue.Dequeue();selected.Add(j);var p=points[j];var (x,y,z)=Cell(p);for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++)for(int c=-1;c<=1;c++){if(!cells.TryGetValue((x+a,y+b,z+c),out var list))continue;foreach(int k in list){if(seen[k]||(points[k]-p).LengthSquared>r2)continue;seen[k]=true;queue.Enqueue(k);}}}
+ bool selectingClean;
+ async void SelectClean(int i,System.Collections.Generic.List<Point> stroke){
+ if(activeMesh==null||stroke.Count==0||selectingClean||deletingClean)return;
+ var port=ports[i];if(port.Camera is not ProjectionCamera camera||port.ActualWidth<=0||port.ActualHeight<=0)return;
+ selectingClean=true;
+ try{
+ var source=activeMesh;var mesh=source.IsFrozen?source:source.Clone();if(!mesh.IsFrozen)mesh.Freeze();
+ var transform=scanVisuals[i].Transform.Value;var forward=camera.LookDirection;forward.Normalize();var right=Vector3D.CrossProduct(forward,camera.UpDirection);right.Normalize();var up=Vector3D.CrossProduct(right,forward);var origin=camera.Position;
+ double width=port.ActualWidth,height=port.ActualHeight;bool ortho=camera is OrthographicCamera;double factor=camera is OrthographicCamera oc?width/oc.Width:width/(2*Math.Tan(((PerspectiveCamera)camera).FieldOfView*Math.PI/360));
+ var path=new System.Collections.Generic.List<Point>(stroke);var a=path[0];var b=path[path.Count-1];var center=new Point((a.X+b.X)/2,(a.Y+b.Y)/2);string tool=cleanTool;bool through=selectThrough;double brush=brushSize,circle=circleSize;int revision=++previewRevision,gesture=cleanGestureVersion;
+ Status.Text="Selecting scan...";
+ var result=await System.Threading.Tasks.Task.Run(()=>{
+ int n=mesh.Positions.Count;var points=new Point[n];var depths=new double[n];var valid=new bool[n];var mask=new System.Collections.Generic.HashSet<int>();
+ for(int j=0;j<n;j++){var d=transform.Transform(mesh.Positions[j])-origin;double z=Vector3D.DotProduct(d,forward);depths[j]=z;if(z<=0)continue;double scale=ortho?factor:factor/z;var p=new Point(width/2+Vector3D.DotProduct(d,right)*scale,height/2-Vector3D.DotProduct(d,up)*scale);points[j]=p;valid[j]=double.IsFinite(p.X)&&double.IsFinite(p.Y);}
+ // Spatial bins contain projected triangles; visibility is evaluated at each actual vertex, not at a reduced mesh.
+ const int tile=16;int cols=Math.Max(1,(int)Math.Ceiling(width/tile)),rows=Math.Max(1,(int)Math.Ceiling(height/tile));
+ var bins=new System.Collections.Generic.Dictionary<int,System.Collections.Generic.List<int>>();var triangles=mesh.TriangleIndices;
+ int X(double x)=>(int)Math.Clamp(Math.Floor(x/tile),0,cols-1);int Y(double y)=>(int)Math.Clamp(Math.Floor(y/tile),0,rows-1);
+ if(!through)for(int k=0;k+2<triangles.Count;k+=3){int u=triangles[k],v=triangles[k+1],w=triangles[k+2];if(!valid[u]||!valid[v]||!valid[w])continue;var p=points[u];var q=points[v];var r=points[w];double lx=Math.Min(p.X,Math.Min(q.X,r.X)),hx=Math.Max(p.X,Math.Max(q.X,r.X)),ly=Math.Min(p.Y,Math.Min(q.Y,r.Y)),hy=Math.Max(p.Y,Math.Max(q.Y,r.Y));if(hx<0||hy<0||lx>width||ly>height)continue;for(int y=Y(ly);y<=Y(hy);y++)for(int x=X(lx);x<=X(hx);x++){int key=y*cols+x;if(!bins.TryGetValue(key,out var list)){list=new();bins[key]=list;}list.Add(k);}}
+ bool Visible(int j){var p=points[j];if(!bins.TryGetValue(Y(p.Y)*cols+X(p.X),out var list))return true;double z=depths[j];foreach(int k in list){int u=triangles[k],v=triangles[k+1],w=triangles[k+2];if(u==j||v==j||w==j)continue;var q=points[u];var r=points[v];var t=points[w];double det=(r.Y-t.Y)*(q.X-t.X)+(t.X-r.X)*(q.Y-t.Y);if(Math.Abs(det)<1e-12)continue;double l=((r.Y-t.Y)*(p.X-t.X)+(t.X-r.X)*(p.Y-t.Y))/det,m=((t.Y-q.Y)*(p.X-t.X)+(q.X-t.X)*(p.Y-t.Y))/det,h=1-l-m;if(l< -1e-9||m< -1e-9||h< -1e-9)continue;double front=ortho?l*depths[u]+m*depths[v]+h*depths[w]:1/(l/depths[u]+m/depths[v]+h/depths[w]);if(front<z-Math.Max(1e-7,z*1e-8))return false;}return true;}
+ for(int j=0;j<n;j++){if(!valid[j])continue;var p=points[j];if(p.X<0||p.X>width||p.Y<0||p.Y>height)continue;bool hit=tool switch{"Line Cut"=>CleanSelection.OnCutSide(p,a,b,false),"Polygon" or "Lasso"=>CleanSelection.InPolygon(p,path),"Brush"=>CleanSelection.InBrush(p,path,brush),"Circle"=>(p-b).LengthSquared<=circle*circle/4,"Diamond"=>Math.Abs(p.X-center.X)/Math.Max(1,Math.Abs(a.X-b.X)/2)+Math.Abs(p.Y-center.Y)/Math.Max(1,Math.Abs(a.Y-b.Y)/2)<=1,_=>CleanSelection.Contains(CleanShape.Rectangle,p,center,Math.Max(2,Math.Abs(a.X-b.X)),Math.Max(2,Math.Abs(a.Y-b.Y)))};if(hit&&(through||Visible(j)))mask.Add(j);}
+ return mask;});
+ if(!ReferenceEquals(source,activeMesh)||revision!=previewRevision||gesture!=cleanGestureVersion)return;selected.UnionWith(result);PreviewClean();
+ }catch(Exception ex){Status.Text="Selection failed: "+ex.Message;}finally{selectingClean=false;}
  }
  MeshGeometry3D PointMarkers(MeshGeometry3D mesh,System.Collections.Generic.HashSet<int> mask){var g=new MeshGeometry3D();var b=mesh.Bounds;double r=Math.Max(.00001,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ))*.001);for(int i=0;i<mesh.Positions.Count;i++){if(mask!=null&&!mask.Contains(i))continue;var p=mesh.Positions[i];int n=g.Positions.Count;g.Positions.Add(p+new Vector3D(r,0,0));g.Positions.Add(p+new Vector3D(-r,0,0));g.Positions.Add(p+new Vector3D(0,r,0));g.Positions.Add(p+new Vector3D(0,-r,0));g.Positions.Add(p+new Vector3D(0,0,r));g.Positions.Add(p+new Vector3D(0,0,-r));foreach(int k in new[]{0,2,4,2,1,4,1,3,4,3,0,4,2,0,5,1,2,5,3,1,5,0,3,5})g.TriangleIndices.Add(n+k);}g.Freeze();return g;}
  int previewRevision;
@@ -214,7 +217,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  }
  bool deletingClean;
  async void DeleteClean(){
- if(deletingClean||activeMesh==null||selected.Count==0)return;
+ if(selectingClean||deletingClean||activeMesh==null||selected.Count==0)return;
  deletingClean=true;try{var old=activeMesh;var source=old.IsFrozen?old:old.Clone();if(!source.IsFrozen)source.Freeze();var mask=new System.Collections.Generic.HashSet<int>(selected);var revision=++previewRevision;var oldColors=ScanReader.Colors.ToArray();Status.Text="Deleting selection...";
  var result=await System.Threading.Tasks.Task.Run(()=>{var g=new MeshGeometry3D();var map=new System.Collections.Generic.Dictionary<int,int>();var newColors=new System.Collections.Generic.List<Color?>();var t=source.TriangleIndices;
  for(int j=0;j+2<t.Count;j+=3){if(mask.Contains(t[j])||mask.Contains(t[j+1])||mask.Contains(t[j+2]))continue;for(int k=0;k<3;k++){int v=t[j+k];if(!map.TryGetValue(v,out int n)){n=g.Positions.Count;map[v]=n;g.Positions.Add(source.Positions[v]);if(oldColors.Length==source.Positions.Count)newColors.Add(oldColors[v]);}g.TriangleIndices.Add(n);}}
