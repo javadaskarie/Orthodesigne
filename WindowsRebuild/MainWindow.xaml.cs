@@ -88,14 +88,14 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var overlay=new Canvas{IsHitTestVisible=false,ClipToBounds=true};cleanOverlays[i]=overlay;navigationSurface.Children.Add(overlay);Panel.SetZIndex(overlay,100);
  void SyncGesture(){if(gestureVersion==cleanGestureVersion)return;gestureVersion=cleanGestureVersion;stroke.Clear();selecting=false;selectStart=selectEnd=null;overlay.Children.Clear();}
  long lastGuideTick=0; void Guide(Point p){if(!cleaning||activeMesh==null){if(overlay.Children.Count>0)overlay.Children.Clear();return;}overlay.Children.Clear();var ink=Brushes.Yellow;var fill=new SolidColorBrush(Color.FromArgb(45,255,220,0));
- void Shape(System.Windows.Shapes.Shape s){s.Stroke=ink;s.StrokeThickness=2;s.IsHitTestVisible=false;overlay.Children.Add(s);}
+ void Shape(System.Windows.Shapes.Shape s){s.Stroke=ink;s.StrokeThickness=1;s.IsHitTestVisible=false;overlay.Children.Add(s);if(s is System.Windows.Shapes.Rectangle||s is System.Windows.Shapes.Ellipse||s is System.Windows.Shapes.Polygon){s.StrokeDashArray=new DoubleCollection{2,2};var animation=new System.Windows.Media.Animation.DoubleAnimation(0,4,new Duration(TimeSpan.FromMilliseconds(450))){RepeatBehavior=System.Windows.Media.Animation.RepeatBehavior.Forever};s.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty,animation);}}
  void Line(Point a,Point b){Shape(new System.Windows.Shapes.Line{X1=a.X,Y1=a.Y,X2=b.X,Y2=b.Y});}
  void Ellipse(Point center,double w,double h,Brush f){var e=new System.Windows.Shapes.Ellipse{Width=w,Height=h,Fill=f};Canvas.SetLeft(e,center.X-w/2);Canvas.SetTop(e,center.Y-h/2);Shape(e);}
  void Path(System.Collections.Generic.IEnumerable<Point> points,bool closed){var collection=new PointCollection(points);if(closed)Shape(new System.Windows.Shapes.Polygon{Points=collection,Fill=fill});else Shape(new System.Windows.Shapes.Polyline{Points=collection});}
  if(repairMode){Ellipse(p,repairSize,repairSize,fill);return;}
  if(cleanTool=="Circle"){Ellipse(p,circleSize,circleSize,fill);return;}
  if(cleanTool=="Ellipse"){Ellipse(p,ellipseSize*.7,ellipseSize,fill);return;}
- if(cleanTool=="Select"&&!selecting&&selectStart.HasValue&&selectEnd.HasValue){var a0=selectStart.Value;var b0=selectEnd.Value;var box=new System.Windows.Shapes.Rectangle{Width=Math.Max(2,Math.Abs(a0.X-b0.X)),Height=Math.Max(2,Math.Abs(a0.Y-b0.Y)),StrokeDashArray=new DoubleCollection{4,3},Fill=fill};Canvas.SetLeft(box,Math.Min(a0.X,b0.X));Canvas.SetTop(box,Math.Min(a0.Y,b0.Y));Shape(box);return;}
+ if(cleanTool=="Select"&&!selecting&&selectStart.HasValue&&selectEnd.HasValue){var a0=selectStart.Value;var b0=selectEnd.Value;var box=new System.Windows.Shapes.Rectangle{Width=Math.Max(2,Math.Abs(a0.X-b0.X)),Height=Math.Max(2,Math.Abs(a0.Y-b0.Y)),StrokeDashArray=new DoubleCollection{2,2},Fill=fill};Canvas.SetLeft(box,Math.Min(a0.X,b0.X));Canvas.SetTop(box,Math.Min(a0.Y,b0.Y));Shape(box);return;}
  if(cleanTool=="Brush"){if(selecting&&stroke.Count>1){var trail=new System.Windows.Shapes.Polyline{Points=new PointCollection(stroke),Stroke=new SolidColorBrush(Color.FromArgb(100,255,200,0)),StrokeThickness=brushSize,StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round};overlay.Children.Add(trail);}Ellipse(p,brushSize,brushSize,fill);return;}
  if(cleanTool=="Polygon"&&stroke.Count>0){var points=new System.Collections.Generic.List<Point>(stroke){p};Path(points,true);foreach(var q in stroke)Ellipse(q,6,6,ink);return;}
  if(!selecting||stroke.Count==0){Line(p-new Vector(7,0),p+new Vector(7,0));Line(p-new Vector(0,7),p+new Vector(0,7));return;}
@@ -103,7 +103,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  if(cleanTool=="Line Cut"){Line(a,p);var d=p-a;if(d.LengthSquared>1){d.Normalize();var normal=new Vector(-d.Y,d.X);var tip=center+normal*24;Line(center,tip);Line(tip,tip-normal*8+d*5);Line(tip,tip-normal*8-d*5);}return;}
  if(cleanTool=="Diamond"){Path(new[]{new Point(center.X,center.Y-h/2),new Point(center.X+w/2,center.Y),new Point(center.X,center.Y+h/2),new Point(center.X-w/2,center.Y)},true);return;}
  if(cleanTool=="Lasso"){var points=new System.Collections.Generic.List<Point>(stroke){p};Path(points,true);return;}
- var rect=new System.Windows.Shapes.Rectangle{Width=w,Height=h,Fill=fill,StrokeDashArray=new DoubleCollection{4,3}};Canvas.SetLeft(rect,center.X-w/2);Canvas.SetTop(rect,center.Y-h/2);Shape(rect);
+ var rect=new System.Windows.Shapes.Rectangle{Width=w,Height=h,Fill=fill,StrokeDashArray=new DoubleCollection{2,2}};Canvas.SetLeft(rect,center.X-w/2);Canvas.SetTop(rect,center.Y-h/2);Shape(rect);
  }
  Point last=new Point(); bool dragging=false, orbit=false;
  panel.PreviewMouseLeftButtonDown+=(o,e)=>{if(!cleaning && e.ClickCount==2 && !(e.OriginalSource is System.Windows.Controls.Primitives.ButtonBase)){ToggleView(i);e.Handled=true;}};
