@@ -243,7 +243,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  foreach(string name in tools.Items)command[name]=()=>{ShowTool(tab);Activate(true);tools.SelectedItem=name;};
  foreach(string mode in new[]{"High Detail","Shaded","Mesh","Rendered","Point Cloud","Original Scan Color"})command[mode]=()=>ModePicker.SelectedItem=mode;
 
- command["Align Head and Neck"]=()=>RecenterCurrent(true);command["Select"]=Navigate;command["Curve on Surface"]=()=>ShowTool(curveTab);command["Make Solid"]=()=>ShowTool(solidTab);command["Surface Editor"]=()=>ShowTool(surfaceTab);command["Repair Scan"]=()=>{ShowTool(repairTab);};command["Select Area"]=()=>{ShowTool(tab);tools.SelectedItem="Select";};
+ command["Align Spine"]=()=>RecenterCurrent(false,true);command["Align Head and Neck"]=()=>RecenterCurrent(true);command["Select"]=Navigate;command["Curve on Surface"]=()=>ShowTool(curveTab);command["Make Solid"]=()=>ShowTool(solidTab);command["Surface Editor"]=()=>ShowTool(surfaceTab);command["Repair Scan"]=()=>{ShowTool(repairTab);};command["Select Area"]=()=>{ShowTool(tab);tools.SelectedItem="Select";};
  foreach(UIElement child in root.Children)if(child is Menu menu){foreach(var item in menu.Items)if(item is MenuItem toolsMenu&&Equals(toolsMenu.Header,"Tools")){toolsMenu.Items.Clear();foreach(var pair in command){var action=pair.Value;var entry=new MenuItem{Header=pair.Key};entry.Click+=(o,e)=>action();toolsMenu.Items.Add(entry);}break;}break;}
  for(int idx=0;idx<root.Children.Count;idx++)if(root.Children[idx] is TextBox old){
  var commandRow=new DockPanel{Margin=old.Margin,Background=Brushes.White};DockPanel.SetDock(commandRow,Dock.Top);
@@ -367,14 +367,15 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var undo=Add("↶","Undo (Ctrl+Z)",()=>editHistory.Undo(),1);undo.FontSize=22;undo.Width=42;undo.Padding=new Thickness(2);
  var redo=Add("↷","Redo (Ctrl+Y)",()=>editHistory.Redo(),2);redo.FontSize=22;redo.Width=42;redo.Padding=new Thickness(2);
  Add("⊕ Recenter Scan","Center remaining scan at world origin",RecenterCurrent,3);
+ Add("Align Spine","Align torso scan without limb or facial heuristics",()=>RecenterCurrent(false,true),4);
  PreviewKeyDown+=(s,e)=>{if(System.Windows.Input.Keyboard.Modifiers!=System.Windows.Input.ModifierKeys.Control)return;if(e.Key==System.Windows.Input.Key.Z){editHistory.Undo();e.Handled=true;}else if(e.Key==System.Windows.Input.Key.Y){editHistory.Redo();e.Handled=true;}};
  }
  void RecenterCurrent()=>RecenterCurrent(false);
- void RecenterCurrent(bool headOnly){
+ void RecenterCurrent(bool headOnly,bool spineOnly=false){
  if(activeMesh==null||scanVisuals[0]==null)return;
  ClearClean();var before=(baseAlignment,orientation,upperLimbCandidate,anatomicalLateralSign,anatomicalWarning);
  var oldTransform=scanVisuals[0].Transform;
- orientation=Quaternion.Identity;AutoAlign(activeMesh,headOnly);ApplyOrientation();
+ orientation=Quaternion.Identity;AutoAlign(activeMesh,headOnly,spineOnly);ApplyOrientation();
  var after=(baseAlignment,orientation,upperLimbCandidate,anatomicalLateralSign,anatomicalWarning);
  var newTransform=scanVisuals[0].Transform;
  void Restore(bool redo){
@@ -715,7 +716,7 @@ bool TryFootAlignment(Vector3D up, Vector3D side, Vector3D front, System.Collect
  return true;
 }
 string anatomicalWarning="";
-void AutoAlign(MeshGeometry3D mesh,bool headOnly=false){
+void AutoAlign(MeshGeometry3D mesh,bool headOnly=false,bool spineOnly=false){
 upperLimbCandidate=false; anatomicalLateralSign=0; anatomicalWarning=""; var p=mesh.Positions; int step=Math.Max(1,p.Count/20000); Vector3D mean=new(); int n=0;
 for(int i=0;i<p.Count;i+=step){mean+=(Vector3D)p[i];n++;}mean/=n;
 double[,] a=new double[3,3];for(int i=0;i<p.Count;i+=step){var d=(Vector3D)p[i]-mean;double[] q={d.X,d.Y,d.Z};for(int j=0;j<3;j++)for(int k=0;k<3;k++)a[j,k]+=q[j]*q[k];}
@@ -733,6 +734,15 @@ if(EndCount(true)<EndCount(false))up=-up;
 lo=Quant(Heights(),.01);hi=Quant(Heights(),.99);
 front=Vector3D.CrossProduct(side,up);front.Normalize();
 double Profile(double low,double high){var values=new System.Collections.Generic.List<double>();foreach(var d in samples){double h=(Vector3D.DotProduct(d,up)-lo)/(hi-lo);if(h>=low&&h<=high)values.Add(Vector3D.DotProduct(d,front));}return values.Count>0?Quant(values.ToArray(),.5):0;}
+if(spineOnly){
+// Fit transverse axes after removing the longitudinal component; avoid facial symmetry heuristics.
+var sourceUp=new Vector3D(0,0,1);if(Vector3D.DotProduct(up,sourceUp)<0)up=-up;
+var transverse=Power(side,up);if(transverse.LengthSquared<.9)return;
+side=transverse;front=Vector3D.CrossProduct(side,up);front.Normalize();
+if(Vector3D.DotProduct(front,new Vector3D(0,-1,0))<0){side=-side;front=-front;}
+baseAlignment=new Matrix3D(side.X,-front.X,up.X,0,side.Y,-front.Y,up.Y,0,side.Z,-front.Z,up.Z,0,0,0,0,1);
+Status.Text="Spine alignment | verify anterior direction";return;
+}
 if(!headOnly){
 if(TryLongLegAlignment(up,side,samples,lo,hi))return;
 if(TryFootAlignment(up,side,front,samples,lo,hi))return;
