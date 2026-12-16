@@ -18,3 +18,4 @@ jobs:
           path: publish/
 
 # Manual build requested for the latest saved revision.
+# Build checkpoint: compact toolbar and startup camera zoom.
