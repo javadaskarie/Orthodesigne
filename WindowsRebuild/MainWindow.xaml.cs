@@ -423,6 +423,27 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  }}
  readonly System.Collections.Generic.Dictionary<int,Vector3D> curveOffsets=new();
  Point3D CurvePosition(int id)=>curveMesh.Positions[id]+(curveOffsets.TryGetValue(id,out var d)?d:new Vector3D());
+ MeshGeometry3D smoothIndexMesh;
+ System.Collections.Generic.Dictionary<int,System.Collections.Generic.List<int>> smoothFaces;
+ void EnsureSmoothFaces(){
+ if(ReferenceEquals(smoothIndexMesh,curveMesh)&&smoothFaces!=null)return;
+ var map=new System.Collections.Generic.Dictionary<int,System.Collections.Generic.List<int>>();
+ var indices=curveMesh.TriangleIndices;
+ for(int i=0;i<indices.Count;i+=3)for(int k=0;k<3;k++){int id=indices[i+k];if(!map.TryGetValue(id,out var list)){list=new System.Collections.Generic.List<int>();map[id]=list;}list.Add(i);}
+ smoothFaces=map;smoothIndexMesh=curveMesh;
+ }
+ Point3D ProjectSmoothLocal(Point3D p,int vertex,Point3D fallback){
+ var positions=curveMesh.Positions;var indices=curveMesh.TriangleIndices;
+ if(!smoothFaces.TryGetValue(vertex,out var faces))return fallback;
+ var best=fallback;double distance=(p-best).LengthSquared;
+ void Consider(Point3D q){double d=(p-q).LengthSquared;if(d<distance){distance=d;best=q;}}
+ void Edge(Point3D a,Point3D b){var v=b-a;double n=v.LengthSquared;if(n>1e-20)Consider(a+v*Math.Max(0,Math.Min(1,Vector3D.DotProduct(p-a,v)/n)));}
+ foreach(int i in faces){var a=positions[indices[i]];var b=positions[indices[i+1]];var c=positions[indices[i+2]];var u=b-a;var v=c-a;var w=p-a;
+ double uu=u.LengthSquared,vv=v.LengthSquared,uv=Vector3D.DotProduct(u,v),wu=Vector3D.DotProduct(w,u),wv=Vector3D.DotProduct(w,v),det=uu*vv-uv*uv;
+ if(det>1e-24){double x=(wu*vv-wv*uv)/det,y=(wv*uu-wu*uv)/det;if(x>=0&&y>=0&&x+y<=1)Consider(a+x*u+y*v);}
+ Edge(a,b);Edge(b,c);Edge(c,a);}
+ return best;
+ }
  Point3D[] CurveDisplayPositions(System.Collections.Generic.List<int> path){
  var result=new Point3D[path.Count];if(path.Count==0)return result;
  var controls=new System.Collections.Generic.HashSet<int>(curveControls);
@@ -435,7 +456,9 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  double distance=0;for(int j=left+1;j<=right;j++){distance+=(curveMesh.Positions[path[j]]-curveMesh.Positions[path[j-1]]).Length;double f=total>1e-12?distance/total:(double)(j-left)/(right-left);result[j]=curveMesh.Positions[path[j]]+(1-f)*a+f*b;}
  // Only lifted segments may leave the scan; retain the surface path elsewhere.
  double strength=Math.Max(0,Math.Min(1,curvePreview!=null?curvePreviewStrength:curveSmoothStrength));
- if(strength>0&&(a.LengthSquared>1e-16||b.LengthSquared>1e-16)&&right-left>1){
+ bool lifted=a.LengthSquared>1e-16||b.LengthSquared>1e-16;
+ if(strength>0&&right-left>1){
+ if(!lifted)EnsureSmoothFaces();
  int passes=1+(int)(strength*5);var scratch=new Point3D[right-left+1];
  for(int pass=0;pass<passes;pass++){
  for(int j=left+1;j<right;j++){
@@ -443,7 +466,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  double dl=(p-prev).Length,dr=(next-p).Length,sum=dl+dr;
  if(sum<1e-12){scratch[j-left]=p;continue;}
  var weighted=prev+(next-prev)*(dl/sum);
- scratch[j-left]=p+(weighted-p)*(strength*.5);
+ var candidate=p+(weighted-p)*(strength*.5);scratch[j-left]=lifted?candidate:ProjectSmoothLocal(candidate,path[j],p);
  }
  for(int j=left+1;j<right;j++)result[j]=scratch[j-left];
  }
@@ -475,7 +498,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var mat=new EmissiveMaterial(Brushes.LimeGreen);var model=new Model3DGroup();model.Children.Add(new GeometryModel3D(mesh,mat){BackMaterial=mat});var markers=new MeshGeometry3D();foreach(int id in curveControls){var p=CurvePosition(id);double q=radius*3;int n=markers.Positions.Count;foreach(var d in new[]{new Vector3D(q,0,0),new Vector3D(-q,0,0),new Vector3D(0,q,0),new Vector3D(0,-q,0),new Vector3D(0,0,q),new Vector3D(0,0,-q)})markers.Positions.Add(p+d);foreach(int k in new[]{0,2,4,2,1,4,1,3,4,3,0,4,2,0,5,1,2,5,3,1,5,0,3,5})markers.TriangleIndices.Add(n+k);}var markerMat=new DiffuseMaterial(Brushes.Black);if(curveShowPoints)model.Children.Add(new GeometryModel3D(markers,markerMat){BackMaterial=markerMat});model.Freeze();for(int i=0;i<4;i++){if(ports[i]==null||scanVisuals[i]==null)continue;curveVisuals[i]=new ModelVisual3D{Content=model,Transform=scanVisuals[i].Transform};ports[i].Children.Add(curveVisuals[i]);}
  }
  readonly System.Collections.Generic.List<int> curveStops=new();
- void ResetSurfaceCurve(){curveOffsets.Clear();guideRoutes.Clear();guidePaths=null;curveUndoHistory.Clear();curveRedoHistory.Clear();curvePreview=null;curveSmoothStrength=0;curveControls.Clear();curveMoveIndex=-1;curveStops.Clear();curveVertices.Clear();curveMesh=null;curveSourceMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
+ void ResetSurfaceCurve(){smoothIndexMesh=null;smoothFaces=null;curveOffsets.Clear();guideRoutes.Clear();guidePaths=null;curveUndoHistory.Clear();curveRedoHistory.Clear();curvePreview=null;curveSmoothStrength=0;curveControls.Clear();curveMoveIndex=-1;curveStops.Clear();curveVertices.Clear();curveMesh=null;curveSourceMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
  readonly System.Collections.Generic.List<int> curveControls=new();
  MeshGeometry3D curveSourceMesh;
  sealed class SavedCurveLayer{
