@@ -21,3 +21,5 @@ jobs:
 # Build checkpoint: compact toolbar and startup camera zoom.
 
 # Build checkpoint: dedicated spine alignment.
+
+# Build checkpoint: unified Align Scan torso orientation.
