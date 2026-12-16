@@ -218,6 +218,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var curvePanel=new StackPanel();var curveTab=new TabItem{Header="Curve on Surface",Content=curvePanel,Visibility=Visibility.Collapsed};tabs.Items.Add(curveTab);
  var curveButton=new Button{Content="Curve on\nSurface",FontSize=7.65,Width=37.4,Height=37.4,Padding=new Thickness(0)};Raised(curveButton);left.Children.Insert(4,curveButton);curveButton.Click+=(o,e)=>ShowTool(curveTab);
  var curveUndo=new Button{Content="Undo last point"};curvePanel.Children.Add(curveUndo);curveUndo.Click+=(o,e)=>{if(curveControls.Count==0)return;try{var next=new System.Collections.Generic.List<int>(curveControls);next.RemoveAt(next.Count-1);RebuildCurve(next,curveClosed&&next.Count>=3);}catch(Exception ex){Status.Text=ex.Message;}};
+ var showPoints=new CheckBox{Content="Show control points",IsChecked=true};curvePanel.Children.Add(showPoints);showPoints.Checked+=(o,e)=>{curveShowPoints=true;RefreshCurveVisual();};showPoints.Unchecked+=(o,e)=>{curveShowPoints=false;RefreshCurveVisual();};
  var editMode=new ComboBox{ItemsSource=new[]{"Draw","Insert Point","Delete Point","Move Point"},SelectedIndex=0};curvePanel.Children.Add(editMode);editMode.SelectionChanged+=(o,e)=>{curveEditMode=editMode.SelectedIndex;curveMoveIndex=-1;};
  var curveClose=new Button{Content="Close Curve"};var curveReset=new Button{Content="Reset"};curvePanel.Children.Add(curveClose);curvePanel.Children.Add(curveReset);
  curveReset.Click+=(o,e)=>ResetSurfaceCurve();curveClose.Click+=(o,e)=>{try{if(curveVertices.Count<3)throw new InvalidOperationException("Add at least three points");CloseSurfaceCurve();Status.Text="Closed surface curve";}catch(Exception ex){Status.Text=ex.Message;}};
@@ -397,12 +398,13 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var mesh=new MeshGeometry3D();double radius=Math.Max(.08,Math.Max(curveMesh.Bounds.SizeX,Math.Max(curveMesh.Bounds.SizeY,curveMesh.Bounds.SizeZ))*.0015);
  void Tube(Point3D a,Point3D b){var d=b-a;if(d.LengthSquared<1e-16)return;d.Normalize();var u=Vector3D.CrossProduct(d,Math.Abs(d.Z)<.9?new Vector3D(0,0,1):new Vector3D(0,1,0));u.Normalize();var v=Vector3D.CrossProduct(d,u);int start=mesh.Positions.Count;for(int j=0;j<8;j++){double angle=j*Math.PI/4;var offset=radius*(Math.Cos(angle)*u+Math.Sin(angle)*v);mesh.Positions.Add(a+offset);mesh.Positions.Add(b+offset);}for(int j=0;j<8;j++){int x=start+2*j,y=start+2*((j+1)%8);foreach(int k in new[]{x,y,x+1,y,y+1,x+1})mesh.TriangleIndices.Add(k);}}
  for(int j=1;j<curveVertices.Count;j++)Tube(curveMesh.Positions[curveVertices[j-1]],curveMesh.Positions[curveVertices[j]]);
- var mat=new EmissiveMaterial(Brushes.Orange);var model=new GeometryModel3D(mesh,mat){BackMaterial=mat};model.Freeze();for(int i=0;i<4;i++){if(ports[i]==null||scanVisuals[i]==null)continue;curveVisuals[i]=new ModelVisual3D{Content=model,Transform=scanVisuals[i].Transform};ports[i].Children.Add(curveVisuals[i]);}
+ var mat=new EmissiveMaterial(Brushes.Orange);var model=new Model3DGroup();model.Children.Add(new GeometryModel3D(mesh,mat){BackMaterial=mat});var markers=new MeshGeometry3D();foreach(int id in curveControls){var p=curveMesh.Positions[id];double q=radius*3;int n=markers.Positions.Count;foreach(var d in new[]{new Vector3D(q,0,0),new Vector3D(-q,0,0),new Vector3D(0,q,0),new Vector3D(0,-q,0),new Vector3D(0,0,q),new Vector3D(0,0,-q)})markers.Positions.Add(p+d);foreach(int k in new[]{0,2,4,2,1,4,1,3,4,3,0,4,2,0,5,1,2,5,3,1,5,0,3,5})markers.TriangleIndices.Add(n+k);}var markerMat=new EmissiveMaterial(Brushes.Cyan);if(curveShowPoints)model.Children.Add(new GeometryModel3D(markers,markerMat){BackMaterial=markerMat});model.Freeze();for(int i=0;i<4;i++){if(ports[i]==null||scanVisuals[i]==null)continue;curveVisuals[i]=new ModelVisual3D{Content=model,Transform=scanVisuals[i].Transform};ports[i].Children.Add(curveVisuals[i]);}
  }
  readonly System.Collections.Generic.List<int> curveStops=new();
  void ResetSurfaceCurve(){curveControls.Clear();curveMoveIndex=-1;curveStops.Clear();curveVertices.Clear();curveMesh=null;curveSourceMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
  readonly System.Collections.Generic.List<int> curveControls=new();
  MeshGeometry3D curveSourceMesh;
+ bool curveShowPoints=true;
  int curveEditMode,curveMoveIndex=-1;
  void RebuildCurve(System.Collections.Generic.List<int> controls,bool closed){
  if(closed&&controls.Count<3)throw new InvalidOperationException("Closed curve needs three control points.");
@@ -453,9 +455,22 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  // Exact barycentric location in the original hit triangle, in mesh coordinates.
  var p0=activeMesh.Positions[nearest.VertexIndex1];var p1=activeMesh.Positions[nearest.VertexIndex2];var p2=activeMesh.Positions[nearest.VertexIndex3];
  var exact=p0+nearest.VertexWeight2*(p1-p0)+nearest.VertexWeight3*(p2-p0);
+ double pickRadius=Math.Max(.08,Math.Max(curveMesh.Bounds.SizeX,Math.Max(curveMesh.Bounds.SizeY,curveMesh.Bounds.SizeZ))*.0015)*5;
+ int picked=-1;double best=pickRadius*pickRadius;foreach(int id in curveControls){double d=(curveMesh.Positions[id]-exact).LengthSquared;if(d<best){best=d;picked=id;}}
+ if(curveEditMode==2||curveEditMode==3&&curveMoveIndex<0){if(picked<0)throw new InvalidOperationException("Click near a control marker.");EditCurveVertex(picked);return;}
+ if(curveEditMode==0&&curveControls.Count>=3&&picked==curveControls[0]){CloseSurfaceCurve();Status.Text="Closed surface curve";return;}
+ if(curveEditMode==1){
+ int edge=-1;Point3D location=exact;best=pickRadius*pickRadius;
+ for(int k=1;k<curveVertices.Count;k++){var a=curveMesh.Positions[curveVertices[k-1]];var d=curveMesh.Positions[curveVertices[k]]-a;if(d.LengthSquared<1e-20)continue;double f=Math.Max(0,Math.Min(1,Vector3D.DotProduct(exact-a,d)/d.LengthSquared));var p=a+f*d;double dist=(p-exact).LengthSquared;if(dist<best){best=dist;edge=k;location=p;}}
+ if(edge<0)throw new InvalidOperationException("Click near the curve.");
+ var oldMesh=curveMesh;var oldPaths=curvePaths;var refinedMesh=curveMesh.Clone();int idNew=InsertCurveFacePoint(refinedMesh,location);
+ if(curveControls.Contains(idNew))return;
+ var next=new System.Collections.Generic.List<int>(curveControls);int insert=next.Count;for(int k=1;k<next.Count;k++)if(curveVertices.IndexOf(next[k])>=edge){insert=k;break;}next.Insert(insert,idNew);
+ curveMesh=refinedMesh;curvePaths=new MeshSurfacePaths(refinedMesh);try{RebuildCurve(next,curveClosed);}catch{curveMesh=oldMesh;curvePaths=oldPaths;throw;}return;
+ }
  // For drawing and the destination of a move, refine a private mesh copy.
  // Existing control selection and insertion retain their edge-path semantics.
- if((curveEditMode==0||curveEditMode==3&&curveMoveIndex>=0)&&!(curveControls.Count>=3&&v==curveVertices[0])){
+ if((curveEditMode==0||curveEditMode==3&&curveMoveIndex>=0)){
  var previousMesh=curveMesh;var previousPaths=curvePaths;
  var refined=curveMesh.Clone();
  int index=InsertCurveFacePoint(refined,exact);
