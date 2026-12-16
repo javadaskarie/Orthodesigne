@@ -68,6 +68,29 @@ internal sealed class MeshSurfacePaths {
  if(seed<0||best>1e-10)throw new InvalidOperationException("Select a point on the curve reference surface.");
  return Extract(loop,seed);
  }
+ // Resolve the selected patch on the original mesh first, then transfer its
+ // exact topology to an automatically fair reference surface.
+ internal MeshGeometry3D ExtractSmoothAt(IReadOnlyList<int> loop,Point3D point){
+ var raw=ExtractAt(loop,point);
+ // Fair the full reference before trimming, so the curve boundary is not
+ // locked to small scan artifacts. Preserve vertex IDs and connectivity.
+ var reference=SurfaceSmoothing.Smooth(mesh,100,true);
+ var index=new Dictionary<Point3D,int>();
+ for(int i=0;i<mesh.Positions.Count;i++){
+ if(!index.ContainsKey(mesh.Positions[i]))index.Add(mesh.Positions[i],i);
+ }
+ var result=new MeshGeometry3D();
+ foreach(var p in raw.Positions)result.Positions.Add(reference.Positions[index[p]]);
+ foreach(int i in raw.TriangleIndices)result.TriangleIndices.Add(i);
+ for(int i=0;i<result.TriangleIndices.Count;i+=3){
+ int a=result.TriangleIndices[i],b=result.TriangleIndices[i+1],c=result.TriangleIndices[i+2];
+ var before=Vector3D.CrossProduct(raw.Positions[b]-raw.Positions[a],raw.Positions[c]-raw.Positions[a]);
+ var after=Vector3D.CrossProduct(result.Positions[b]-result.Positions[a],result.Positions[c]-result.Positions[a]);
+ if(after.LengthSquared<1e-20||Vector3D.DotProduct(before,after)<=0)
+ throw new InvalidOperationException("Automatic fairing would invert or collapse a surface triangle.");
+ }
+ return result;
+ }
  internal MeshGeometry3D Extract(IReadOnlyList<int> loop,int seedFace){
  if(loop.Count<4||loop[0]!=loop[loop.Count-1])throw new ArgumentException("Explicitly closed path required.");
  var barrier=new HashSet<(int,int)>();var vertices=new HashSet<int>();int count=loop.Count;
