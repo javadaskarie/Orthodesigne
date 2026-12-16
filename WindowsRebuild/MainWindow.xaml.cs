@@ -228,7 +228,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  curvePanel.Children.Add(new TextBlock{Text="Control points remain fixed"});
  var smoothPreview=new Button{Content="Preview Smooth"};var smoothApply=new Button{Content="Apply Smooth"};var smoothCancel=new Button{Content="Cancel Preview"};
  curvePanel.Children.Add(smoothPreview);curvePanel.Children.Add(smoothApply);curvePanel.Children.Add(smoothCancel);
- smoothPreview.Click+=(o,e)=>{try{if(curveControls.Count<2)throw new InvalidOperationException("Draw a curve first.");curvePreview=CalculateCurve(curveControls,curveClosed,curveStrength.Value/100);RefreshCurveVisual();Status.Text="Smooth preview";}catch(Exception ex){Status.Text=ex.Message;}};
+ smoothPreview.Click+=(o,e)=>{try{if(curveControls.Count<2)throw new InvalidOperationException("Draw a curve first.");curvePreviewStrength=curveStrength.Value/100;curvePreview=CalculateCurve(curveControls,curveClosed,curvePreviewStrength);RefreshCurveVisual();Status.Text="Smooth preview";}catch(Exception ex){Status.Text=ex.Message;}};
  smoothApply.Click+=(o,e)=>{try{if(curveControls.Count<2)throw new InvalidOperationException("Draw a curve first.");var candidate=CalculateCurve(curveControls,curveClosed,curveStrength.Value/100);RecordCurve(CaptureCurve());curveSmoothStrength=curveStrength.Value/100;curvePreview=null;curveVertices.Clear();curveVertices.AddRange(candidate);RefreshCurveVisual();Status.Text="Smooth curve applied";}catch(Exception ex){Status.Text=ex.Message;}};
  smoothCancel.Click+=(o,e)=>{curvePreview=null;curveStrength.Value=curveSmoothStrength*100;RefreshCurveVisual();};
  var saveCurve=new Button{Content="Save Curve Layer"};curvePanel.Children.Add(saveCurve);saveCurve.Click+=(o,e)=>{try{SaveCurveLayer();}catch(Exception ex){Status.Text=ex.Message;}};
@@ -433,6 +433,21 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var b=curveOffsets.TryGetValue(path[right],out var db)?db:new Vector3D();
  double total=0;for(int j=left+1;j<=right;j++)total+=(curveMesh.Positions[path[j]]-curveMesh.Positions[path[j-1]]).Length;
  double distance=0;for(int j=left+1;j<=right;j++){distance+=(curveMesh.Positions[path[j]]-curveMesh.Positions[path[j-1]]).Length;double f=total>1e-12?distance/total:(double)(j-left)/(right-left);result[j]=curveMesh.Positions[path[j]]+(1-f)*a+f*b;}
+ // Only lifted segments may leave the scan; retain the surface path elsewhere.
+ double strength=Math.Max(0,Math.Min(1,curvePreview!=null?curvePreviewStrength:curveSmoothStrength));
+ if(strength>0&&(a.LengthSquared>1e-16||b.LengthSquared>1e-16)&&right-left>1){
+ int passes=1+(int)(strength*5);var scratch=new Point3D[right-left+1];
+ for(int pass=0;pass<passes;pass++){
+ for(int j=left+1;j<right;j++){
+ var p=result[j];var prev=result[j-1];var next=result[j+1];
+ double dl=(p-prev).Length,dr=(next-p).Length,sum=dl+dr;
+ if(sum<1e-12){scratch[j-left]=p;continue;}
+ var weighted=prev+(next-prev)*(dl/sum);
+ scratch[j-left]=p+(weighted-p)*(strength*.5);
+ }
+ for(int j=left+1;j<right;j++)result[j]=scratch[j-left];
+ }
+ }
  left=right;
  }
  return result;
@@ -505,7 +520,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var state=from.Pop();to.Push(CaptureCurve());curveMesh=state.Mesh;curvePaths=curveMesh==null?null:new MeshSurfacePaths(curveMesh);
  curveOffsets.Clear();foreach(var pair in state.Offsets)curveOffsets[pair.Key]=pair.Value;curveControls.Clear();curveControls.AddRange(state.Controls);curveVertices.Clear();curveVertices.AddRange(state.Vertices);curveClosed=state.Closed;curveSmoothStrength=state.Strength;curvePreview=null;curveMoveIndex=-1;RefreshCurveVisual();Status.Text="Curve history restored";
  }
- double curveSmoothStrength;
+ double curveSmoothStrength,curvePreviewStrength;
  System.Collections.Generic.List<int> curvePreview;
  bool curveShowPoints=true;
  int curveEditMode,curveMoveIndex=-1;
@@ -520,7 +535,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  }
  void RebuildCurve(System.Collections.Generic.List<int> controls,bool closed){
  var candidate=CalculateCurve(controls,closed,curveSmoothStrength);RecordCurve(CaptureCurve());curvePreview=null;
- curveControls.Clear();curveControls.AddRange(controls);curveVertices.Clear();curveVertices.AddRange(candidate);curveClosed=closed;RefreshCurveVisual();
+ var retained=new System.Collections.Generic.HashSet<int>(controls);foreach(int id in new System.Collections.Generic.List<int>(curveOffsets.Keys))if(!retained.Contains(id))curveOffsets.Remove(id);curveControls.Clear();curveControls.AddRange(controls);curveVertices.Clear();curveVertices.AddRange(candidate);curveClosed=closed;RefreshCurveVisual();
  }
  void CloseSurfaceCurve(){RebuildCurve(new System.Collections.Generic.List<int>(curveControls),true);}
  void AppendSurfaceVertex(int vertex){var next=new System.Collections.Generic.List<int>(curveControls){vertex};RebuildCurve(next,false);}
