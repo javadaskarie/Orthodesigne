@@ -228,6 +228,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  smoothPreview.Click+=(o,e)=>{try{if(curveControls.Count<2)throw new InvalidOperationException("Draw a curve first.");curvePreview=CalculateCurve(curveControls,curveClosed,curveStrength.Value/100);RefreshCurveVisual();Status.Text="Smooth preview";}catch(Exception ex){Status.Text=ex.Message;}};
  smoothApply.Click+=(o,e)=>{try{if(curveControls.Count<2)throw new InvalidOperationException("Draw a curve first.");var candidate=CalculateCurve(curveControls,curveClosed,curveStrength.Value/100);RecordCurve(CaptureCurve());curveSmoothStrength=curveStrength.Value/100;curvePreview=null;curveVertices.Clear();curveVertices.AddRange(candidate);RefreshCurveVisual();Status.Text="Smooth curve applied";}catch(Exception ex){Status.Text=ex.Message;}};
  smoothCancel.Click+=(o,e)=>{curvePreview=null;curveStrength.Value=curveSmoothStrength*100;RefreshCurveVisual();};
+ var saveCurve=new Button{Content="Save Curve Layer"};curvePanel.Children.Add(saveCurve);saveCurve.Click+=(o,e)=>{try{SaveCurveLayer();}catch(Exception ex){Status.Text=ex.Message;}};
  var curveClose=new Button{Content="Close Curve"};var curveReset=new Button{Content="Reset"};curvePanel.Children.Add(curveClose);var curveOpen=new Button{Content="Open Curve"};curvePanel.Children.Add(curveOpen);curveOpen.Click+=(o,e)=>{try{if(curveClosed)RebuildCurve(new System.Collections.Generic.List<int>(curveControls),false);}catch(Exception ex){Status.Text=ex.Message;}};curvePanel.Children.Add(curveReset);
  curveReset.Click+=(o,e)=>ResetSurfaceCurve();curveClose.Click+=(o,e)=>{try{if(curveVertices.Count<3)throw new InvalidOperationException("Add at least three points");CloseSurfaceCurve();Status.Text="Closed surface curve";}catch(Exception ex){Status.Text=ex.Message;}};
  tabs.SelectionChanged+=(o,e)=>{if(e.Source!=tabs)return;curvePicking=tabs.SelectedItem==curveTab;curveTab.Visibility=curvePicking?Visibility.Visible:Visibility.Collapsed;};
@@ -412,6 +413,33 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  void ResetSurfaceCurve(){curveUndoHistory.Clear();curveRedoHistory.Clear();curvePreview=null;curveSmoothStrength=0;curveControls.Clear();curveMoveIndex=-1;curveStops.Clear();curveVertices.Clear();curveMesh=null;curveSourceMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
  readonly System.Collections.Generic.List<int> curveControls=new();
  MeshGeometry3D curveSourceMesh;
+ sealed class SavedCurveLayer{
+ internal CurveState State;
+ internal Model3D Model;
+ internal ModelVisual3D[] Visuals=new ModelVisual3D[4];
+ }
+ readonly System.Collections.Generic.Dictionary<DockPanel,SavedCurveLayer> savedCurves=new();
+ int savedCurveNumber;
+ void SaveCurveLayer(){
+ if(curveVertices.Count<2)throw new InvalidOperationException("Draw a curve first.");
+ curvePreview=null;RefreshCurveVisual();
+ var state=CaptureCurve();state.Mesh=state.Mesh.Clone();state.Mesh.Freeze();
+ var layer=new SavedCurveLayer{State=state,Model=curveVisuals[0].Content};
+ var row=new DockPanel{LastChildFill=true,Margin=new Thickness(2),Tag=layer};
+ var eye=new System.Windows.Controls.Primitives.ToggleButton{Content="Eye",IsChecked=true,Width=30};
+ var name=new TextBox{Text="Curve "+(++savedCurveNumber),MinWidth=60};
+ var delete=new Button{Content="X",ToolTip="Delete curve layer"};
+ DockPanel.SetDock(eye,Dock.Left);DockPanel.SetDock(delete,Dock.Right);row.Children.Add(eye);row.Children.Add(delete);row.Children.Add(name);
+ savedCurves.Add(row,layer);Layers.Items.Add(row);
+ eye.Checked+=(o,e)=>ShowSavedCurve(layer,true);eye.Unchecked+=(o,e)=>ShowSavedCurve(layer,false);
+ delete.Click+=(o,e)=>{ShowSavedCurve(layer,false);savedCurves.Remove(row);Layers.Items.Remove(row);};
+ ShowSavedCurve(layer,true);ResetSurfaceCurve();Status.Text="Independent curve layer saved";
+ }
+ void ShowSavedCurve(SavedCurveLayer layer,bool visible){
+ for(int i=0;i<4;i++){if(ports[i]==null)continue;if(layer.Visuals[i]!=null)ports[i].Children.Remove(layer.Visuals[i]);layer.Visuals[i]=null;
+ if(visible&&scanVisuals[i]!=null){var visual=new ModelVisual3D{Content=layer.Model,Transform=scanVisuals[i].Transform};layer.Visuals[i]=visual;ports[i].Children.Add(visual);}}
+ }
+ void ClearSavedCurves(){foreach(var layer in savedCurves.Values)ShowSavedCurve(layer,false);savedCurves.Clear();savedCurveNumber=0;}
  sealed class CurveState{
  internal MeshGeometry3D Mesh;
  internal int[] Controls,Vertices;
@@ -527,14 +555,14 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  void SyncLayerSelection(){if(syncingLayers)return;syncingLayers=true;try{foreach(var item in Layers.Items)if(item is DockPanel row&&row.Tag is ValueTuple<MeshGeometry3D,Color?[]> state&&ReferenceEquals(state.Item1,activeMesh)){Layers.SelectedItem=row;break;}}finally{syncingLayers=false;}}
  void SelectLayer(){if(syncingLayers||Layers.SelectedItem is not DockPanel row||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> state)return;previewRevision++;ResetCleanGuides();selected.Clear();repairCandidate=null;repairSource=null;activeMesh=state.Item1;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(state.Item2);Properties.Text=activeMesh.TriangleIndices.Count==0?activeMesh.Positions.Count.ToString("N0")+" points":(activeMesh.TriangleIndices.Count/3).ToString("N0")+" triangles";RefreshDisplay();Status.Text="Layer selected";}
  void AddLayerRow(string name,bool independent=false){
- if(!independent)foreach(var item in Layers.Items)if(item is DockPanel previous&&previous.Children[0] is System.Windows.Controls.Primitives.ToggleButton oldEye)oldEye.IsChecked=false;
+ if(!independent)foreach(var item in Layers.Items)if(item is DockPanel previous&&previous.Tag is not SavedCurveLayer&&previous.Children[0] is System.Windows.Controls.Primitives.ToggleButton oldEye)oldEye.IsChecked=false;
  var row=new DockPanel{LastChildFill=true,Margin=new Thickness(2),Tag=(activeMesh,ScanReader.Colors.ToArray())};
  var eye=new System.Windows.Controls.Primitives.ToggleButton{IsChecked=true,Width=25,Height=22,Margin=new Thickness(0,0,5,0),ToolTip="Show or hide selected scan version"};
  var glyph=new System.Windows.Shapes.Path{Width=17,Height=12,Stretch=Stretch.Uniform,Stroke=(Brush)Resources["ChromeText"],StrokeThickness=1.4,Data=Geometry.Parse("M 0,6 Q 8,-4 16,6 Q 8,16 0,6 M 8,3 A 3,3 0 1 1 7.99,3")};eye.Content=glyph;
  eye.Checked+=(s,e)=>{glyph.Opacity=1;RefreshDisplay();};eye.Unchecked+=(s,e)=>{glyph.Opacity=.3;if(ReferenceEquals(Layers.SelectedItem,row)){previewRevision++;ResetCleanGuides();selected.Clear();repairCandidate=null;repairSource=null;}RefreshDisplay();};
  DockPanel.SetDock(eye,Dock.Left);row.Children.Add(eye);row.Children.Add(new TextBlock{Text=name,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis});Layers.Items.Add(row);SyncLayerSelection();RefreshDisplay();
  }
- void OpenScan(object s,RoutedEventArgs e){var d=new Microsoft.Win32.OpenFileDialog{Filter="Scan files (*.stl;*.obj;*.ply)|*.stl;*.obj;*.ply|STL|*.stl|OBJ|*.obj|PLY|*.ply"};if(d.ShowDialog()!=true)return;try{var mesh=ScanReader.Load(d.FileName); uint n=(uint)(mesh.TriangleIndices.Count/3); if(mesh.Positions.Count==0)throw new InvalidDataException("Scan contains no points.");mesh.Freeze();ClearClean();editHistory.Clear();ResetSurfaceCurve();activeMesh=mesh;displayMode="High Detail";ModePicker.SelectedIndex=0;var b=mesh.Bounds;var c=new Point3D(b.X+b.SizeX/2,b.Y+b.SizeY/2,b.Z+b.SizeZ/2);double size=Math.Max(1,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ)));baseAlignment=Matrix3D.Identity;orientation=Quaternion.Identity;scanLoaded=true;var mat=new DiffuseMaterial(scanBrush);var model=new GeometryModel3D(mesh,mat){BackMaterial=mat};model.Freeze();ResetViewDirections();for(int i=0;i<4;i++){var dir=directions[i];dir.Normalize();var up=ViewUp(i);var pos=scanCenter+dir*size*3;ports[i].Camera=i==0?new PerspectiveCamera(pos,scanCenter-pos,up,45):new OrthographicCamera(pos,scanCenter-pos,up,size*2);ports[i].Children.Clear();ports[i].Children.Add(new ModelVisual3D{Content=new AmbientLight(Color.FromRgb(85,85,85))});foreach(var lightDir in new Vector3D[]{new(1,0,0),new(-1,0,0),new(0,1,0),new(0,-1,0),new(0,0,1),new(0,0,-1)}) ports[i].Children.Add(new ModelVisual3D{Content=new DirectionalLight(Color.FromRgb(105,105,105),lightDir)});scanVisuals[i]=new ModelVisual3D{Content=model};ports[i].Children.Add(scanVisuals[i]);}Layers.Items.Clear();solidParts.Clear();cleanLayerNumber=0;repairLayerNumber=0;AddLayerRow(Path.GetFileName(d.FileName));Properties.Text=n==0?$"{mesh.Positions.Count:N0} points":$"{n:N0} triangles";upperLimbCandidate=false;anatomicalLateralSign=0;anatomicalWarning="";ApplyOrientation();RefreshDisplay();UpdateGrids();Status.Text="Scan loaded without rotation | Clean then Recenter";}catch(Exception ex){MessageBox.Show(ex.Message);}}
+ void OpenScan(object s,RoutedEventArgs e){var d=new Microsoft.Win32.OpenFileDialog{Filter="Scan files (*.stl;*.obj;*.ply)|*.stl;*.obj;*.ply|STL|*.stl|OBJ|*.obj|PLY|*.ply"};if(d.ShowDialog()!=true)return;try{var mesh=ScanReader.Load(d.FileName); uint n=(uint)(mesh.TriangleIndices.Count/3); if(mesh.Positions.Count==0)throw new InvalidDataException("Scan contains no points.");mesh.Freeze();ClearClean();editHistory.Clear();ResetSurfaceCurve();activeMesh=mesh;displayMode="High Detail";ModePicker.SelectedIndex=0;var b=mesh.Bounds;var c=new Point3D(b.X+b.SizeX/2,b.Y+b.SizeY/2,b.Z+b.SizeZ/2);double size=Math.Max(1,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ)));baseAlignment=Matrix3D.Identity;orientation=Quaternion.Identity;scanLoaded=true;var mat=new DiffuseMaterial(scanBrush);var model=new GeometryModel3D(mesh,mat){BackMaterial=mat};model.Freeze();ResetViewDirections();for(int i=0;i<4;i++){var dir=directions[i];dir.Normalize();var up=ViewUp(i);var pos=scanCenter+dir*size*3;ports[i].Camera=i==0?new PerspectiveCamera(pos,scanCenter-pos,up,45):new OrthographicCamera(pos,scanCenter-pos,up,size*2);ports[i].Children.Clear();ports[i].Children.Add(new ModelVisual3D{Content=new AmbientLight(Color.FromRgb(85,85,85))});foreach(var lightDir in new Vector3D[]{new(1,0,0),new(-1,0,0),new(0,1,0),new(0,-1,0),new(0,0,1),new(0,0,-1)}) ports[i].Children.Add(new ModelVisual3D{Content=new DirectionalLight(Color.FromRgb(105,105,105),lightDir)});scanVisuals[i]=new ModelVisual3D{Content=model};ports[i].Children.Add(scanVisuals[i]);}ClearSavedCurves();Layers.Items.Clear();solidParts.Clear();cleanLayerNumber=0;repairLayerNumber=0;AddLayerRow(Path.GetFileName(d.FileName));Properties.Text=n==0?$"{mesh.Positions.Count:N0} points":$"{n:N0} triangles";upperLimbCandidate=false;anatomicalLateralSign=0;anatomicalWarning="";ApplyOrientation();RefreshDisplay();UpdateGrids();Status.Text="Scan loaded without rotation | Clean then Recenter";}catch(Exception ex){MessageBox.Show(ex.Message);}}
 void Theme(object s,RoutedEventArgs e){
 var item=(MenuItem)s;string name=(string)item.Header;
 var color=(Color)ColorConverter.ConvertFromString(name switch{"Cream"=>"#E8D9BF","White"=>"#F8F4EA","Gray"=>"#999DA5","Black"=>"#17191F","Blue"=>"#9299D0","Purple"=>"#9562B7",_=>"#E8D9BF"});
@@ -771,7 +799,7 @@ var verified=Rect3D.Empty;foreach(var point in activeMesh.Positions)verified.Uni
 var residual=new Vector3D(verified.X+verified.SizeX/2,verified.Y+verified.SizeY/2,upperLimbCandidate?verified.Z:verified.Z+verified.SizeZ/2);
 double tolerance=Math.Max(1e-7,Math.Max(verified.SizeX,Math.Max(verified.SizeY,verified.SizeZ))*1e-9);
 if(residual.Length>tolerance)throw new InvalidDataException("Scan origin verification failed");
-var t=new MatrixTransform3D(m);t.Freeze();foreach(var visual in scanVisuals)if(visual!=null)visual.Transform=t;foreach(var pair in otherLayerVisuals)foreach(var visual in pair.Value)visual.Transform=t;foreach(var visual in curveVisuals)if(visual!=null)visual.Transform=t;
+var t=new MatrixTransform3D(m);t.Freeze();foreach(var visual in scanVisuals)if(visual!=null)visual.Transform=t;foreach(var pair in otherLayerVisuals)foreach(var visual in pair.Value)visual.Transform=t;foreach(var visual in curveVisuals)if(visual!=null)visual.Transform=t;foreach(var layer in savedCurves.Values)foreach(var visual in layer.Visuals)if(visual!=null)visual.Transform=t;
 Status.Text=upperLimbCandidate?"Hand base on XY plane | original file unchanged":"Scan centered at world origin | original file unchanged";}
 }
 // Build checkpoint: manual Clean Scan; no automatic cleanup added.
