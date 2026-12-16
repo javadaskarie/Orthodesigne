@@ -286,9 +286,12 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  double height=0,weight=0;foreach(int k in loop){var n=normals[k];double d=Vector3D.DotProduct(n,normal);if(Math.Abs(d)<.25)continue;double h=Vector3D.DotProduct(n,source.Positions[k]-c)/d;double w=d*d;height+=h*w;weight+=w;}
  height=weight>0?Math.Clamp(height/weight,-radius*.5,radius*.5):0;
  int center=g.Positions.Count;g.Positions.Add(c+normal*height);
- var ring=new int[loop.Count];for(int j=0;j<loop.Count;j++){var p=source.Positions[loop[j]];var n=normals[loop[j]];var mid=c+(p-c)*.5+normal*(height*.75);double d=Vector3D.DotProduct(n,normal);if(Math.Abs(d)>.25){double correction=Vector3D.DotProduct(n,p-mid)/d;mid+=normal*Math.Clamp(correction*.5,-radius*.2,radius*.2);}ring[j]=g.Positions.Count;g.Positions.Add(mid);}
+ // Multiple interior rings interpolate boundary position and tangent toward the fitted center.
+ int levels=4;var rings=new int[levels][];rings[0]=loop.ToArray();
+ for(int level=1;level<levels;level++){double t0=(double)level/levels;double blend=t0*t0*(3-2*t0);rings[level]=new int[loop.Count];for(int j=0;j<loop.Count;j++){var p=source.Positions[loop[j]];var n=normals[loop[j]];var radial=c-p;double d=Vector3D.DotProduct(n,normal);double slope=Math.Abs(d)>.25?-Vector3D.DotProduct(n,radial)/d:0;slope=Math.Clamp(slope,-radius,radius);var q=p+radial*t0+normal*(height*blend+slope*t0*(1-t0)*(1-t0));rings[level][j]=g.Positions.Count;g.Positions.Add(q);}}
  void Tri(int a,int b,int d){g.TriangleIndices.Add(a);g.TriangleIndices.Add(b);g.TriangleIndices.Add(d);}
- for(int j=0;j<loop.Count;j++){int k=(j+1)%loop.Count;Tri(loop[k],loop[j],ring[j]);Tri(loop[k],ring[j],ring[k]);Tri(ring[k],ring[j],center);}
+ for(int level=0;level<levels-1;level++)for(int j=0;j<loop.Count;j++){int k=(j+1)%loop.Count;var outer=rings[level];var inner=rings[level+1];Tri(outer[k],outer[j],inner[j]);Tri(outer[k],inner[j],inner[k]);}
+ for(int j=0;j<loop.Count;j++)Tri(rings[levels-1][(j+1)%loop.Count],rings[levels-1][j],center);
  filled++;}
  if(filled==0){Status.Text="No suitable closed hole found";return;}g.Normals.Clear();g.TextureCoordinates.Clear();g.Freeze();repairSource=source;repairCandidate=g;var patch=new MeshGeometry3D{Positions=g.Positions};for(int j=t.Count;j<g.TriangleIndices.Count;j++)patch.TriangleIndices.Add(g.TriangleIndices[j]);patch.Freeze();RefreshDisplay();for(int i=0;i<4;i++){var group=new Model3DGroup();group.Children.Add(scanVisuals[i].Content);var material=new DiffuseMaterial(Brushes.LimeGreen);group.Children.Add(new GeometryModel3D(patch,material){BackMaterial=material});scanVisuals[i].Content=group;}Status.Text="Repair preview: "+filled+" hole(s). Apply or cancel.";
  }catch(Exception ex){Status.Text="Repair preview failed: "+ex.Message;}}
