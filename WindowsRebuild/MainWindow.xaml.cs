@@ -423,11 +423,19 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  }}
  readonly System.Collections.Generic.Dictionary<int,Vector3D> curveOffsets=new();
  Point3D CurvePosition(int id)=>curveMesh.Positions[id]+(curveOffsets.TryGetValue(id,out var d)?d:new Vector3D());
- Point3D CurveDisplayPosition(System.Collections.Generic.List<int> path,int index){
- int id=path[index];if(curveControls.Contains(id))return CurvePosition(id);
- int left=index,right=index;while(left>0&&!curveControls.Contains(path[left]))left--;while(right<path.Count-1&&!curveControls.Contains(path[right]))right++;
- var a=curveOffsets.TryGetValue(path[left],out var da)?da:new Vector3D();var b=curveOffsets.TryGetValue(path[right],out var db)?db:new Vector3D();
- double f=right==left?0:(double)(index-left)/(right-left);return curveMesh.Positions[id]+(1-f)*a+f*b;
+ Point3D[] CurveDisplayPositions(System.Collections.Generic.List<int> path){
+ var result=new Point3D[path.Count];if(path.Count==0)return result;
+ var controls=new System.Collections.Generic.HashSet<int>(curveControls);
+ int left=0;result[0]=CurvePosition(path[0]);
+ while(left<path.Count-1){
+ int right=left+1;while(right<path.Count-1&&!controls.Contains(path[right]))right++;
+ var a=curveOffsets.TryGetValue(path[left],out var da)?da:new Vector3D();
+ var b=curveOffsets.TryGetValue(path[right],out var db)?db:new Vector3D();
+ double total=0;for(int j=left+1;j<=right;j++)total+=(curveMesh.Positions[path[j]]-curveMesh.Positions[path[j-1]]).Length;
+ double distance=0;for(int j=left+1;j<=right;j++){distance+=(curveMesh.Positions[path[j]]-curveMesh.Positions[path[j-1]]).Length;double f=total>1e-12?distance/total:(double)(j-left)/(right-left);result[j]=curveMesh.Positions[path[j]]+(1-f)*a+f*b;}
+ left=right;
+ }
+ return result;
  }
  void MoveCurveAxis(int axis,double mm){
  if(curveMoveIndex<0||curveMoveIndex>=curveControls.Count){Status.Text="Select a control point first";return;}
@@ -448,7 +456,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  if(curveMesh==null||curveVertices.Count==0||scanVisuals[0]==null)return;
  var mesh=new MeshGeometry3D();double radius=Math.Max(.08,Math.Max(curveMesh.Bounds.SizeX,Math.Max(curveMesh.Bounds.SizeY,curveMesh.Bounds.SizeZ))*.00065);
  void Tube(Point3D a,Point3D b){var d=b-a;if(d.LengthSquared<1e-16)return;d.Normalize();var u=Vector3D.CrossProduct(d,Math.Abs(d.Z)<.9?new Vector3D(0,0,1):new Vector3D(0,1,0));u.Normalize();var v=Vector3D.CrossProduct(d,u);int start=mesh.Positions.Count;for(int j=0;j<8;j++){double angle=j*Math.PI/4;var offset=radius*(Math.Cos(angle)*u+Math.Sin(angle)*v);mesh.Positions.Add(a+offset);mesh.Positions.Add(b+offset);}for(int j=0;j<8;j++){int x=start+2*j,y=start+2*((j+1)%8);foreach(int k in new[]{x,y,x+1,y,y+1,x+1})mesh.TriangleIndices.Add(k);}}
- var displayedCurve=curvePreview??curveVertices;double phase=0,dash=radius*8,period=dash*1.7;for(int j=1;j<displayedCurve.Count;j++){var a=CurveDisplayPosition(displayedCurve,j-1);var delta=CurveDisplayPosition(displayedCurve,j)-a;double length=delta.Length;if(length<1e-12)continue;double x=0;while(x<length-1e-12){double step=Math.Min(length-x,(phase<dash?dash:period)-phase);if(step<1e-12){phase=phase<dash?dash:0;continue;}if(phase<dash)Tube(a+delta*(x/length),a+delta*((x+step)/length));x+=step;phase=(phase+step)%period;}}
+ var displayedCurve=curvePreview??curveVertices;var displayPositions=CurveDisplayPositions(displayedCurve);double phase=0,dash=radius*8,period=dash*1.7;for(int j=1;j<displayedCurve.Count;j++){var a=displayPositions[j-1];var delta=displayPositions[j]-a;double length=delta.Length;if(length<1e-12)continue;double x=0;while(x<length-1e-12){double step=Math.Min(length-x,(phase<dash?dash:period)-phase);if(step<1e-12){phase=phase<dash?dash:0;continue;}if(phase<dash)Tube(a+delta*(x/length),a+delta*((x+step)/length));x+=step;phase=(phase+step)%period;}}
  var mat=new EmissiveMaterial(Brushes.LimeGreen);var model=new Model3DGroup();model.Children.Add(new GeometryModel3D(mesh,mat){BackMaterial=mat});var markers=new MeshGeometry3D();foreach(int id in curveControls){var p=CurvePosition(id);double q=radius*3;int n=markers.Positions.Count;foreach(var d in new[]{new Vector3D(q,0,0),new Vector3D(-q,0,0),new Vector3D(0,q,0),new Vector3D(0,-q,0),new Vector3D(0,0,q),new Vector3D(0,0,-q)})markers.Positions.Add(p+d);foreach(int k in new[]{0,2,4,2,1,4,1,3,4,3,0,4,2,0,5,1,2,5,3,1,5,0,3,5})markers.TriangleIndices.Add(n+k);}var markerMat=new DiffuseMaterial(Brushes.Black);if(curveShowPoints)model.Children.Add(new GeometryModel3D(markers,markerMat){BackMaterial=markerMat});model.Freeze();for(int i=0;i<4;i++){if(ports[i]==null||scanVisuals[i]==null)continue;curveVisuals[i]=new ModelVisual3D{Content=model,Transform=scanVisuals[i].Transform};ports[i].Children.Add(curveVisuals[i]);}
  }
  readonly System.Collections.Generic.List<int> curveStops=new();
