@@ -28,6 +28,30 @@ internal sealed class MeshSurfacePaths {
  }
  return path;
  }
+ // Bend-aware routing on directed mesh edges. Endpoints stay fixed.
+ internal List<int> SmoothPath(int start,int end,double strength){
+ if(strength<=0||start==end)return Path(start,end);
+ strength=Math.Clamp(strength,0,1);
+ var initial=(-1,start);
+ var costs=new Dictionary<(int,int),double>{{initial,0}};
+ var previous=new Dictionary<(int,int),(int,int)>();
+ var queue=new PriorityQueue<(int,int),double>();queue.Enqueue(initial,0);
+ while(queue.TryDequeue(out var state,out double cost)){
+ if(cost>costs[state])continue;
+ int a=state.Item1,b=state.Item2;
+ if(b==end){var result=new List<int>();var cursor=state;while(true){result.Add(cursor.Item2);if(cursor==initial)break;cursor=previous[cursor];}result.Reverse();return result;}
+ foreach(int c in neighbors[b]){
+ if(c==a||c==b)continue;
+ var outgoing=mesh.Positions[c]-mesh.Positions[b];double length=outgoing.Length;if(length<1e-12)continue;
+ double penalty=0;
+ if(a>=0){var incoming=mesh.Positions[b]-mesh.Positions[a];double l=incoming.Length;if(l>1e-12){double cosine=Math.Clamp(Vector3D.DotProduct(incoming,outgoing)/(l*length),-1,1);penalty=4*strength*Math.Min(l,length)*(1-cosine);}}
+ var next=(b,c);double value=cost+length+penalty;
+ if(costs.TryGetValue(next,out double old)&&old<=value)continue;
+ costs[next]=value;previous[next]=state;queue.Enqueue(next,value);
+ }
+ }
+ throw new InvalidOperationException("Disconnected surface.");
+ }
  // The selected seed face determines which side of the closed edge path is extracted.
  internal MeshGeometry3D Extract(IReadOnlyList<int> loop,int seedFace){
  if(loop.Count<3)throw new ArgumentException("Closed path required.");
