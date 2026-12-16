@@ -640,19 +640,19 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  return m;
  }
  sealed class CurveTriangleBvh{
- readonly MeshGeometry3D mesh;
  readonly int[] faces;
  readonly Rect3D[] bounds;
  sealed class Node{internal Rect3D Box;internal int Start,Count;internal Node Left,Right;}
  readonly Node root;
- internal CurveTriangleBvh(MeshGeometry3D m){mesh=m;int n=m.TriangleIndices.Count/3;faces=new int[n];bounds=new Rect3D[n];for(int i=0;i<n;i++){faces[i]=i;var b=new Rect3D(m.Positions[m.TriangleIndices[3*i]],new Size3D(0,0,0));b.Union(m.Positions[m.TriangleIndices[3*i+1]]);b.Union(m.Positions[m.TriangleIndices[3*i+2]]);bounds[i]=b;}if(n>0)root=Build(0,n);}
+ internal CurveTriangleBvh(MeshGeometry3D m){int n=m.TriangleIndices.Count/3;faces=new int[n];bounds=new Rect3D[n];for(int i=0;i<n;i++){faces[i]=i;var b=new Rect3D(m.Positions[m.TriangleIndices[3*i]],new Size3D(0,0,0));b.Union(m.Positions[m.TriangleIndices[3*i+1]]);b.Union(m.Positions[m.TriangleIndices[3*i+2]]);bounds[i]=b;}if(n>0)root=Build(0,n);}
  Node Build(int start,int count){var box=Rect3D.Empty;for(int i=start;i<start+count;i++)box.Union(bounds[faces[i]]);var node=new Node{Box=box,Start=start,Count=count};if(count<=16)return node;int axis=box.SizeX>=box.SizeY&&box.SizeX>=box.SizeZ?0:box.SizeY>=box.SizeZ?1:2;double Center(int id){var b=bounds[id];return axis==0?b.X+b.SizeX*.5:axis==1?b.Y+b.SizeY*.5:b.Z+b.SizeZ*.5;}Array.Sort(faces,start,count,System.Collections.Generic.Comparer<int>.Create((a,b)=>Center(a).CompareTo(Center(b))));int half=count/2;node.Left=Build(start,half);node.Right=Build(start+half,count-half);return node;}
- internal System.Collections.Generic.List<int> Candidates(Point3D p,double epsilon){var result=new System.Collections.Generic.List<int>();void Visit(Node n){if(n==null)return;var b=n.Box;if(p.X<b.X-epsilon||p.X>b.X+b.SizeX+epsilon||p.Y<b.Y-epsilon||p.Y>b.Y+b.SizeY+epsilon||p.Z<b.Z-epsilon||p.Z>b.Z+b.SizeZ+epsilon)return;if(n.Left!=null){Visit(n.Left);Visit(n.Right);}else for(int i=n.Start;i<n.Start+n.Count;i++)result.Add(faces[i]*3);}Visit(root);return result;}
+ internal System.Collections.Generic.List<int> Candidates(Point3D p,double epsilon){var result=new System.Collections.Generic.List<int>();void Visit(Node n){if(n==null)return;var b=n.Box;if(p.X<b.X-epsilon||p.X>b.X+b.SizeX+epsilon||p.Y<b.Y-epsilon||p.Y>b.Y+b.SizeY+epsilon||p.Z<b.Z-epsilon||p.Z>b.Z+b.SizeZ+epsilon)return;if(n.Left!=null){Visit(n.Left);Visit(n.Right);}else for(int i=n.Start;i<n.Start+n.Count;i++){int id=faces[i];var q=bounds[id];if(p.X>=q.X-epsilon&&p.X<=q.X+q.SizeX+epsilon&&p.Y>=q.Y-epsilon&&p.Y<=q.Y+q.SizeY+epsilon&&p.Z>=q.Z-epsilon&&p.Z<=q.Z+q.SizeZ+epsilon)result.Add(id*3);}}Visit(root);return result;}
  }
+ readonly System.Runtime.CompilerServices.ConditionalWeakTable<MeshGeometry3D,CurveTriangleBvh> curveIndexCache=new();
  MeshGeometry3D indexedCurveMesh;
  CurveTriangleBvh curveTriangleIndex;
  int InsertCurveFacePoint(MeshGeometry3D m,Point3D p){
- if(!ReferenceEquals(indexedCurveMesh,curveMesh)||curveTriangleIndex==null){curveTriangleIndex=new CurveTriangleBvh(curveMesh);indexedCurveMesh=curveMesh;}
+ if(!ReferenceEquals(indexedCurveMesh,curveMesh)||curveTriangleIndex==null){curveTriangleIndex=curveIndexCache.GetValue(curveMesh,key=>new CurveTriangleBvh(key));indexedCurveMesh=curveMesh;}
  var candidates=curveTriangleIndex.Candidates(p,1e-5);
  var t=m.TriangleIndices;
  foreach(int i in candidates){
