@@ -53,8 +53,23 @@ internal sealed class MeshSurfacePaths {
  throw new InvalidOperationException("Disconnected surface.");
  }
  // The selected seed face determines which side of the closed edge path is extracted.
+ // Locate the selected side on the refined curve mesh, not the original scan indices.
+ internal MeshGeometry3D ExtractAt(IReadOnlyList<int> loop,Point3D point){
+ var t=mesh.TriangleIndices;int seed=-1;double best=double.PositiveInfinity;
+ for(int i=0;i<t.Count;i+=3){
+ var a=mesh.Positions[t[i]];var u=mesh.Positions[t[i+1]]-a;var v=mesh.Positions[t[i+2]]-a;var w=point-a;
+ double uu=u.LengthSquared,vv=v.LengthSquared,uv=Vector3D.DotProduct(u,v),wu=Vector3D.DotProduct(w,u),wv=Vector3D.DotProduct(w,v),den=uu*vv-uv*uv;
+ if(den<=1e-20)continue;
+ double y=(vv*wu-uv*wv)/den,z=(uu*wv-uv*wu)/den;
+ if(y< -1e-8||z< -1e-8||y+z>1+1e-8)continue;
+ double distance=(w-y*u-z*v).LengthSquared;
+ if(distance<best){best=distance;seed=i/3;}
+ }
+ if(seed<0||best>1e-10)throw new InvalidOperationException("Select a point on the curve reference surface.");
+ return Extract(loop,seed);
+ }
  internal MeshGeometry3D Extract(IReadOnlyList<int> loop,int seedFace){
- if(loop.Count<3)throw new ArgumentException("Closed path required.");
+ if(loop.Count<4||loop[0]!=loop[loop.Count-1])throw new ArgumentException("Explicitly closed path required.");
  var barrier=new HashSet<(int,int)>();var vertices=new HashSet<int>();int count=loop.Count;
  if(loop[0]==loop[count-1])count--;
  for(int i=0;i<count;i++){int a=loop[i],b=loop[(i+1)%count];var k=Edge(a,b);if(!vertices.Add(a)||!faces.ContainsKey(k)||!barrier.Add(k))throw new ArgumentException("Path must be a simple mesh edge loop.");}
@@ -62,6 +77,7 @@ internal sealed class MeshSurfacePaths {
  var visited=new HashSet<int>{seedFace};var queue=new Queue<int>();queue.Enqueue(seedFace);
  while(queue.Count>0){int f=queue.Dequeue();for(int j=0;j<3;j++){var k=Edge(t[3*f+j],t[3*f+(j+1)%3]);if(barrier.Contains(k))continue;foreach(int other in faces[k])if(visited.Add(other))queue.Enqueue(other);}}
  foreach(var k in barrier){int inside=0;foreach(int f in faces[k])if(visited.Contains(f))inside++;if(inside!=1)throw new InvalidOperationException("Loop does not separate a valid patch.");}
+ if(visited.Count==0||visited.Count==t.Count/3)throw new InvalidOperationException("Curve must separate a surface patch.");
  var result=new MeshGeometry3D();var map=new Dictionary<int,int>();
  foreach(int f in visited)for(int j=0;j<3;j++){int a=t[3*f+j];if(!map.TryGetValue(a,out int b)){b=result.Positions.Count;map[a]=b;result.Positions.Add(mesh.Positions[a]);}result.TriangleIndices.Add(b);}
  return result;
