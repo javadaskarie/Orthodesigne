@@ -4,7 +4,7 @@ using System.Windows.Media.Media3D;
 namespace OrthoDesign;
 internal static class VolumeMeshing {
  // signedDistance: negative inside, positive outside, in millimeters.
- internal static MeshGeometry3D Build(Rect3D bounds,Func<Point3D,double> signedDistance,InfillPatterns.Pattern pattern,double density,double cell,double wall,double step,out double actualDensity){
+ internal static MeshGeometry3D Build(Rect3D bounds,Func<Point3D,double> signedDistance,InfillPatterns.Pattern pattern,double density,double cell,double wall,double step,out double actualDensity,int previewPart=0,int sectionAxis=2,double sectionFraction=1){
  if(!double.IsFinite(step)||step<=0||!double.IsFinite(wall)||wall<=0||!double.IsFinite(cell)||cell<=0)throw new ArgumentException("Invalid dimensions.");
  double threshold=InfillPatterns.Threshold(pattern,density);
  int nx=(int)Math.Ceiling(bounds.SizeX/step),ny=(int)Math.Ceiling(bounds.SizeY/step),nz=(int)Math.Ceiling(bounds.SizeZ/step);
@@ -14,7 +14,9 @@ internal static class VolumeMeshing {
  var p=new Point3D(bounds.X+(x+.5)*step,bounds.Y+(y+.5)*step,bounds.Z+(z+.5)*step);
  double d=signedDistance(p);if(!double.IsFinite(d))throw new InvalidOperationException("Invalid distance field.");if(d>0)continue;
  bool shell=d>=-wall;bool infill=InfillPatterns.Contains(pattern,p.X,p.Y,p.Z,cell,threshold);
- filled[x,y,z]=shell||infill;if(!shell){interior++;if(infill)material++;}
+ if(!shell){interior++;if(infill)material++;}
+ bool section=previewPart!=3||(sectionAxis==0?(x+.5)/nx:sectionAxis==1?(y+.5)/ny:(z+.5)/nz)<=Math.Clamp(sectionFraction,0,1);
+ filled[x,y,z]=section&&(previewPart==1?!shell&&infill:previewPart==2?shell:shell||infill);
  }
  actualDensity=interior==0?100:100.0*material/interior;
  var mesh=new MeshGeometry3D();var vertices=new Dictionary<(int,int,int),int>();
