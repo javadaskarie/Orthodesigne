@@ -374,12 +374,24 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  if(activeMesh==null||scanVisuals[0]==null)return;
  ClearClean();var before=(baseAlignment,orientation,upperLimbCandidate,anatomicalLateralSign,anatomicalWarning);
  var oldTransform=scanVisuals[0].Transform;
+ var oldPerspective=ports[0].Camera is PerspectiveCamera previous?(PerspectiveCamera)previous.Clone():null;
  orientation=Quaternion.Identity;AutoAlign(activeMesh,headOnly);ApplyOrientation();
+ bool torsoAligned=anatomicalWarning.StartsWith("Experimental torso alignment:",StringComparison.Ordinal);
+ PerspectiveCamera newPerspective=null;
+ if(torsoAligned&&ports[0].Camera is PerspectiveCamera perspective){
+  newPerspective=(PerspectiveCamera)perspective.Clone();
+  var dir=new Vector3D(1,-1,.65);dir.Normalize();
+  var distance=Math.Max(1,perspective.LookDirection.Length);
+  newPerspective.Position=scanCenter+dir*distance;
+  newPerspective.LookDirection=scanCenter-newPerspective.Position;
+  newPerspective.UpDirection=new Vector3D(0,0,1);
+ }
  var after=(baseAlignment,orientation,upperLimbCandidate,anatomicalLateralSign,anatomicalWarning);
  var newTransform=scanVisuals[0].Transform;
  void Restore(bool redo){
  (baseAlignment,orientation,upperLimbCandidate,anatomicalLateralSign,anatomicalWarning)=redo?after:before;
  foreach(var v in scanVisuals)if(v!=null)v.Transform=redo?newTransform:oldTransform;
+ if(torsoAligned&&oldPerspective!=null&&newPerspective!=null)ports[0].Camera=(PerspectiveCamera)(redo?newPerspective:oldPerspective).Clone();
  SetView(3,"Lateral");UpdateGrids();
  }
  Restore(true);editHistory.Record(()=>Restore(false),()=>Restore(true));
