@@ -19,7 +19,14 @@ internal sealed class MeshSurfacePaths {
  var queue=new PriorityQueue<int,double>();d[start]=0;queue.Enqueue(start,0);
  while(queue.TryDequeue(out int a,out double cost)){if(cost>d[a])continue;if(a==end)break;foreach(int b in neighbors[a]){double v=cost+(mesh.Positions[a]-mesh.Positions[b]).Length;if(v>=d[b])continue;d[b]=v;prev[b]=a;queue.Enqueue(b,v);}}
  if(double.IsPositiveInfinity(d[end]))throw new InvalidOperationException("Disconnected surface.");
- var path=new List<int>();for(int p=end;p!=-1;p=prev[p])path.Add(p);path.Reverse();return path;
+ var path=new List<int>();for(int p=end;p!=-1;p=prev[p])path.Add(p);path.Reverse();
+ // Remove intermediate corners only when the replacement is an existing mesh edge.
+ // The user-selected endpoints remain fixed.
+ for(int i=1;i<path.Count-1;){
+ if(neighbors[path[i-1]].Contains(path[i+1])){path.RemoveAt(i);if(i>1)i--;}
+ else i++;
+ }
+ return path;
  }
  // The selected seed face determines which side of the closed edge path is extracted.
  internal MeshGeometry3D Extract(IReadOnlyList<int> loop,int seedFace){
