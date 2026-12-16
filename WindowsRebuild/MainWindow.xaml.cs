@@ -400,8 +400,9 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var mat=new EmissiveMaterial(Brushes.Orange);var model=new GeometryModel3D(mesh,mat){BackMaterial=mat};model.Freeze();for(int i=0;i<4;i++){if(ports[i]==null||scanVisuals[i]==null)continue;curveVisuals[i]=new ModelVisual3D{Content=model,Transform=scanVisuals[i].Transform};ports[i].Children.Add(curveVisuals[i]);}
  }
  readonly System.Collections.Generic.List<int> curveStops=new();
- void ResetSurfaceCurve(){curveControls.Clear();curveMoveIndex=-1;curveStops.Clear();curveVertices.Clear();curveMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
+ void ResetSurfaceCurve(){curveControls.Clear();curveMoveIndex=-1;curveStops.Clear();curveVertices.Clear();curveMesh=null;curveSourceMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
  readonly System.Collections.Generic.List<int> curveControls=new();
+ MeshGeometry3D curveSourceMesh;
  int curveEditMode,curveMoveIndex=-1;
  void RebuildCurve(System.Collections.Generic.List<int> controls,bool closed){
  if(closed&&controls.Count<3)throw new InvalidOperationException("Closed curve needs three control points.");
@@ -421,16 +422,49 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  else if(curveEditMode==1){if(index>=0)return;int at=curveVertices.IndexOf(v);if(at<0)throw new InvalidOperationException("Click a vertex on the curve.");int insert=next.Count;for(int k=1;k<next.Count;k++)if(curveVertices.IndexOf(next[k])>at){insert=k;break;}next.Insert(insert,v);}
  RebuildCurve(next,curveClosed);Status.Text="Curve control points: "+curveControls.Count;
  }
+ // Split the containing triangle without moving the scan or existing vertex indices.
+ static int InsertCurveFacePoint(MeshGeometry3D m,Point3D p){
+ var t=m.TriangleIndices;
+ for(int i=0;i<t.Count;i+=3){
+ int a=t[i],b=t[i+1],c=t[i+2];var o=m.Positions[a];var u=m.Positions[b]-o;var v=m.Positions[c]-o;var w=p-o;
+ double uu=u.LengthSquared,vv=v.LengthSquared,uv=Vector3D.DotProduct(u,v),wu=Vector3D.DotProduct(w,u),wv=Vector3D.DotProduct(w,v),den=uu*vv-uv*uv;
+ if(den<=1e-20)continue;double y=(vv*wu-uv*wv)/den,z=(uu*wv-uv*wu)/den,x=1-y-z;
+ if(x< -1e-8||y< -1e-8||z< -1e-8||(w-y*u-z*v).Length>1e-6)continue;
+ if(x>1-1e-8)return a;if(y>1-1e-8)return b;if(z>1-1e-8)return c;
+ // Edge points need a conforming split of every incident face.
+ int e0=-1,e1=-1;if(x<1e-8){e0=b;e1=c;}else if(y<1e-8){e0=c;e1=a;}else if(z<1e-8){e0=a;e1=b;}
+ int n=m.Positions.Count;m.Positions.Add(p);
+ if(e0>=0){int count=t.Count;for(int k=0;k<count;k+=3){for(int j=0;j<3;j++){int f=t[k+j],g=t[k+(j+1)%3],h=t[k+(j+2)%3];if(!((f==e0&&g==e1)||(f==e1&&g==e0)))continue;t[k]=f;t[k+1]=n;t[k+2]=h;t.Add(n);t.Add(g);t.Add(h);break;}}}
+ else{t[i]=a;t[i+1]=b;t[i+2]=n;foreach(int k in new[]{b,c,n,c,a,n})t.Add(k);}
+ return n;
+ }
+ throw new InvalidOperationException("Surface point could not be located on curve mesh.");
+ }
  void PickCurveVertex(int view,Point point){
  RayMeshGeometry3DHitTestResult nearest=null;
  VisualTreeHelper.HitTest(ports[view],null,result=>{
  if(result is RayMeshGeometry3DHitTestResult hit&&ReferenceEquals(hit.VisualHit,scanVisuals[view])&&ReferenceEquals(hit.MeshHit,activeMesh)&&(nearest==null||hit.DistanceToRayOrigin<nearest.DistanceToRayOrigin))nearest=hit;
  return HitTestResultBehavior.Continue;},new PointHitTestParameters(point));
  if(nearest==null)return;
- if(!ReferenceEquals(curveMesh,activeMesh)){ResetSurfaceCurve();curveMesh=activeMesh;curvePaths=new MeshSurfacePaths(activeMesh);}
+ if(!ReferenceEquals(curveSourceMesh,activeMesh)){ResetSurfaceCurve();curveSourceMesh=activeMesh;curveMesh=activeMesh.Clone();curvePaths=new MeshSurfacePaths(curveMesh);}
  if(curveClosed&&curveEditMode==0)return;
  int v=nearest.VertexWeight1>=nearest.VertexWeight2&&nearest.VertexWeight1>=nearest.VertexWeight3?nearest.VertexIndex1:nearest.VertexWeight2>=nearest.VertexWeight3?nearest.VertexIndex2:nearest.VertexIndex3;
- try{if(curveEditMode!=0){EditCurveVertex(v);return;}if(curveControls.Count>=3&&v==curveVertices[0]){CloseSurfaceCurve();Status.Text="Closed surface curve";return;}AppendSurfaceVertex(v);Status.Text="Surface curve: "+curveVertices.Count+" vertices";}catch(Exception ex){Status.Text=ex.Message;}
+ try{
+ // Exact barycentric location in the original hit triangle, in mesh coordinates.
+ var p0=activeMesh.Positions[nearest.VertexIndex1];var p1=activeMesh.Positions[nearest.VertexIndex2];var p2=activeMesh.Positions[nearest.VertexIndex3];
+ var exact=p0+nearest.VertexWeight2*(p1-p0)+nearest.VertexWeight3*(p2-p0);
+ // For drawing and the destination of a move, refine a private mesh copy.
+ // Existing control selection and insertion retain their edge-path semantics.
+ if((curveEditMode==0||curveEditMode==3&&curveMoveIndex>=0)&&!(curveControls.Count>=3&&v==curveVertices[0])){
+ var previousMesh=curveMesh;var previousPaths=curvePaths;
+ var refined=curveMesh.Clone();
+ int index=InsertCurveFacePoint(refined,exact);
+ if(index>=0){curveMesh=refined;curvePaths=new MeshSurfacePaths(refined);v=index;}
+ try{if(curveEditMode==3)EditCurveVertex(v);else AppendSurfaceVertex(v);}
+ catch{curveMesh=previousMesh;curvePaths=previousPaths;throw;}
+ Status.Text="Surface curve: "+curveControls.Count+" control points";return;
+ }
+ if(curveEditMode!=0){EditCurveVertex(v);return;}if(curveControls.Count>=3&&v==curveVertices[0]){CloseSurfaceCurve();Status.Text="Closed surface curve";return;}AppendSurfaceVertex(v);Status.Text="Surface curve: "+curveVertices.Count+" vertices";}catch(Exception ex){Status.Text=ex.Message;}
  }
  void PickSurface(int view,Point point){
  if(curvePicking){PickCurveVertex(view,point);return;}
