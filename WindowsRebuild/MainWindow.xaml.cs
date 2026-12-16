@@ -201,6 +201,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  void CancelRepair(){repairCandidate=null;repairSource=null;RefreshDisplay();}
  void PreviewRepair(int view,System.Collections.Generic.List<Point> path){
  if(activeMesh==null||activeMesh.TriangleIndices.Count==0)return;
+ repairCandidate=null;repairSource=null;RefreshDisplay();
  try{var source=activeMesh;var edges=new System.Collections.Generic.Dictionary<(int,int),(int count,int a,int b)>();var t=source.TriangleIndices;
  void Edge(int a,int b){var key=(Math.Min(a,b),Math.Max(a,b));if(edges.TryGetValue(key,out var e))edges[key]=(e.count+1,e.a,e.b);else edges[key]=(1,a,b);}
  for(int j=0;j+2<t.Count;j+=3){Edge(t[j],t[j+1]);Edge(t[j+1],t[j+2]);Edge(t[j+2],t[j]);}
@@ -208,10 +209,20 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var visited=new System.Collections.Generic.HashSet<int>();var g=source.Clone();int filled=0;
  foreach(int first in next.Keys){if(visited.Contains(first))continue;var loop=new System.Collections.Generic.List<int>();int v=first;while(!bad.Contains(v)&&next.ContainsKey(v)&&visited.Add(v)){loop.Add(v);v=next[v];}if(v!=first||loop.Count<3||loop.Count>256)continue;
  bool hit=false;foreach(int k in loop){var p=ProjectClean(view,source.Positions[k]);if(p.HasValue&&CleanSelection.InBrush(p.Value,path,repairSize)){hit=true;break;}}if(!hit)continue;
- // Conservative planar/near-planar fan: reject concave or strongly nonplanar boundaries.
+ // Curved patch fitted to tangent planes along the hole boundary.
  var c=new Point3D();foreach(int k in loop){var p=source.Positions[k];c.X+=p.X/loop.Count;c.Y+=p.Y/loop.Count;c.Z+=p.Z/loop.Count;}
- var normal=new Vector3D();double radius=0;for(int j=0;j<loop.Count;j++){var u=source.Positions[loop[j]]-c;var w=source.Positions[loop[(j+1)%loop.Count]]-c;normal+=Vector3D.CrossProduct(u,w);radius=Math.Max(radius,u.Length);}if(normal.Length<1e-9||radius<1e-9)continue;normal.Normalize();bool safe=true;for(int j=0;j<loop.Count;j++){var u=source.Positions[loop[j]]-c;var w=source.Positions[loop[(j+1)%loop.Count]]-c;if(Math.Abs(Vector3D.DotProduct(u,normal))>radius*.15||Vector3D.DotProduct(Vector3D.CrossProduct(u,w),normal)<=0){safe=false;break;}}if(!safe)continue;
- int n=g.Positions.Count;g.Positions.Add(c);for(int j=0;j<loop.Count;j++){g.TriangleIndices.Add(loop[(j+1)%loop.Count]);g.TriangleIndices.Add(loop[j]);g.TriangleIndices.Add(n);}filled++;}
+ var normal=new Vector3D();double radius=0;for(int j=0;j<loop.Count;j++){var u=source.Positions[loop[j]]-c;var w=source.Positions[loop[(j+1)%loop.Count]]-c;normal+=Vector3D.CrossProduct(u,w);radius=Math.Max(radius,u.Length);}if(normal.Length<1e-9||radius<1e-9)continue;normal.Normalize();
+ bool safe=true;foreach(int k in loop)if(Math.Abs(Vector3D.DotProduct(source.Positions[k]-c,normal))>radius*.65)safe=false;
+ for(int j=0;j<loop.Count;j++)if(Vector3D.DotProduct(Vector3D.CrossProduct(source.Positions[loop[j]]-c,source.Positions[loop[(j+1)%loop.Count]]-c),normal)<=1e-12)safe=false;
+ if(!safe)continue;
+ var normals=SurfaceGeometry.Normals(source);
+ double height=0,weight=0;foreach(int k in loop){var n=normals[k];double d=Vector3D.DotProduct(n,normal);if(Math.Abs(d)<.25)continue;double h=Vector3D.DotProduct(n,source.Positions[k]-c)/d;double w=d*d;height+=h*w;weight+=w;}
+ height=weight>0?Math.Clamp(height/weight,-radius*.5,radius*.5):0;
+ int center=g.Positions.Count;g.Positions.Add(c+normal*height);
+ var ring=new int[loop.Count];for(int j=0;j<loop.Count;j++){var p=source.Positions[loop[j]];ring[j]=g.Positions.Count;g.Positions.Add(c+(p-c)*.5+normal*(height*.75));}
+ void Tri(int a,int b,int d){g.TriangleIndices.Add(a);g.TriangleIndices.Add(b);g.TriangleIndices.Add(d);}
+ for(int j=0;j<loop.Count;j++){int k=(j+1)%loop.Count;Tri(loop[k],loop[j],ring[j]);Tri(loop[k],ring[j],ring[k]);Tri(ring[k],ring[j],center);}
+ filled++;}
  if(filled==0){Status.Text="No suitable closed hole found";return;}g.Normals.Clear();g.TextureCoordinates.Clear();g.Freeze();repairSource=source;repairCandidate=g;var patch=new MeshGeometry3D{Positions=g.Positions};for(int j=t.Count;j<g.TriangleIndices.Count;j++)patch.TriangleIndices.Add(g.TriangleIndices[j]);patch.Freeze();RefreshDisplay();for(int i=0;i<4;i++){var group=new Model3DGroup();group.Children.Add(scanVisuals[i].Content);var material=new DiffuseMaterial(Brushes.LimeGreen);group.Children.Add(new GeometryModel3D(patch,material){BackMaterial=material});scanVisuals[i].Content=group;}Status.Text="Repair preview: "+filled+" hole(s). Apply or cancel.";
  }catch(Exception ex){Status.Text="Repair preview failed: "+ex.Message;}}
  void ApplyRepair(){if(repairCandidate==null||!ReferenceEquals(activeMesh,repairSource))return;var old=activeMesh;var g=repairCandidate;var colors=ScanReader.Colors.ToArray();var updated=new System.Collections.Generic.List<Color?>(colors);if(colors.Length==old.Positions.Count)while(updated.Count<g.Positions.Count)updated.Add(null);void Set(MeshGeometry3D mesh,System.Collections.Generic.IEnumerable<Color?> cs){activeMesh=mesh;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(cs);repairCandidate=null;repairSource=null;Properties.Text=(mesh.TriangleIndices.Count/3).ToString("N0")+" triangles";RefreshDisplay();}Set(g,updated);AddLayerRow("Repair "+(++repairLayerNumber).ToString("D2"));var row=Layers.Items[Layers.Items.Count-1];editHistory.Record(()=>{Set(old,colors);Layers.Items.Remove(row);SyncLayerSelection();},()=>{Set(g,updated);Layers.Items.Add(row);SyncLayerSelection();});Status.Text="Repair applied";}
