@@ -215,6 +215,11 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  void SetSolid(MeshGeometry3D mesh,Color?[] colors){ClearClean();activeMesh=mesh;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(colors);Properties.Text=(mesh.TriangleIndices.Count/3).ToString("N0")+" triangles";RefreshDisplay();}
  SetSolid(next,Array.Empty<Color?>());AddLayerRow("Solid",true);var solidRow=(DockPanel)Layers.Items[Layers.Items.Count-1];AttachSolidVisibility(solidRow,wallPart,infillPart);editHistory.Record(()=>{Layers.Items.Remove(solidRow);SetSolid(old,oldColors);},()=>{Layers.Items.Add(solidRow);SetSolid(next,Array.Empty<Color?>());});Status.Text="Closed solid created as independent layer";
  }catch(Exception ex){Status.Text="Make Solid failed: "+ex.Message;}};
+ var curvePanel=new StackPanel();var curveTab=new TabItem{Header="Curve on Surface",Content=curvePanel,Visibility=Visibility.Collapsed};tabs.Items.Add(curveTab);
+ var curveButton=new Button{Content="Curve on\nSurface",FontSize=7.65,Width=37.4,Height=37.4,Padding=new Thickness(0)};Raised(curveButton);left.Children.Insert(4,curveButton);curveButton.Click+=(o,e)=>ShowTool(curveTab);
+ var curveClose=new Button{Content="Close Curve"};var curveReset=new Button{Content="Reset"};curvePanel.Children.Add(curveClose);curvePanel.Children.Add(curveReset);
+ curveReset.Click+=(o,e)=>ResetSurfaceCurve();curveClose.Click+=(o,e)=>{try{if(curveVertices.Count<3)throw new InvalidOperationException("Add at least three points");AppendSurfaceVertex(curveVertices[0]);curveClosed=true;Status.Text="Closed surface curve";}catch(Exception ex){Status.Text=ex.Message;}};
+ tabs.SelectionChanged+=(o,e)=>{if(e.Source!=tabs)return;curvePicking=tabs.SelectedItem==curveTab;curveTab.Visibility=curvePicking?Visibility.Visible:Visibility.Collapsed;};
  var tools=new ComboBox();foreach(var name in new[]{"Select","Brush","Line Cut","Circle","Ellipse","Diamond","Polygon","Lasso"})tools.Items.Add(name);tools.SelectedIndex=0;panel.Children.Add(tools);
  var diameterPanel=new StackPanel{Visibility=Visibility.Collapsed};panel.Children.Add(diameterPanel);var diameterLabel=new TextBlock();diameterPanel.Children.Add(diameterLabel);var slider=new Slider{Minimum=5,Maximum=300,Value=30};diameterPanel.Children.Add(slider);slider.ValueChanged+=(o,e)=>{if(cleanTool=="Brush")brushSize=e.NewValue;else if(cleanTool=="Circle")circleSize=e.NewValue;else if(cleanTool=="Ellipse")ellipseSize=e.NewValue;diameterLabel.Text=(cleanTool=="Ellipse"?"Height: ":"Diameter: ")+e.NewValue.ToString("F0")+" px";};
  var submenus=new System.Collections.Generic.Dictionary<string,StackPanel>();var checks=new System.Collections.Generic.Dictionary<string,CheckBox>();foreach(string name in tools.Items){var sub=new StackPanel{Visibility=name==cleanTool?Visibility.Visible:Visibility.Collapsed};var check=new CheckBox{Content="Select Through",IsChecked=false};sub.Children.Add(check);panel.Children.Add(sub);submenus[name]=sub;checks[name]=check;check.Checked+=(o,e)=>{if(cleanTool==name){selectThrough=true;ClearClean();}};check.Unchecked+=(o,e)=>{if(cleanTool==name){selectThrough=false;ClearClean();}};}
@@ -226,7 +231,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  foreach(string name in tools.Items)command[name]=()=>{ShowTool(tab);Activate(true);tools.SelectedItem=name;};
  foreach(string mode in new[]{"High Detail","Shaded","Mesh","Rendered","Point Cloud","Original Scan Color"})command[mode]=()=>ModePicker.SelectedItem=mode;
 
- command["Align Head and Neck"]=()=>RecenterCurrent(true);command["Select"]=Navigate;command["Make Solid"]=()=>ShowTool(solidTab);command["Surface Editor"]=()=>ShowTool(surfaceTab);command["Repair Scan"]=()=>{ShowTool(repairTab);};command["Select Area"]=()=>{ShowTool(tab);tools.SelectedItem="Select";};
+ command["Align Head and Neck"]=()=>RecenterCurrent(true);command["Select"]=Navigate;command["Curve on Surface"]=()=>ShowTool(curveTab);command["Make Solid"]=()=>ShowTool(solidTab);command["Surface Editor"]=()=>ShowTool(surfaceTab);command["Repair Scan"]=()=>{ShowTool(repairTab);};command["Select Area"]=()=>{ShowTool(tab);tools.SelectedItem="Select";};
  foreach(UIElement child in root.Children)if(child is Menu menu){foreach(var item in menu.Items)if(item is MenuItem toolsMenu&&Equals(toolsMenu.Header,"Tools")){toolsMenu.Items.Clear();foreach(var pair in command){var action=pair.Value;var entry=new MenuItem{Header=pair.Key};entry.Click+=(o,e)=>action();toolsMenu.Items.Add(entry);}break;}break;}
  for(int idx=0;idx<root.Children.Count;idx++)if(root.Children[idx] is TextBox old){
  var commandRow=new DockPanel{Margin=old.Margin,Background=Brushes.White};DockPanel.SetDock(commandRow,Dock.Top);
@@ -379,7 +384,29 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var material=new DiffuseMaterial(scanBrush);var model=new GeometryModel3D(state.Item1,material){BackMaterial=material};if(model.CanFreeze)model.Freeze();
  var visuals=new ModelVisual3D[4];for(int i=0;i<4;i++){visuals[i]=new ModelVisual3D{Content=SolidDisplay(row)??model,Transform=scanVisuals[i].Transform};ports[i].Children.Add(visuals[i]);}otherLayerVisuals.Add(row,visuals);
  }}
+ bool curvePicking,curveClosed;
+ MeshGeometry3D curveMesh;
+ MeshSurfacePaths curvePaths;
+ readonly System.Collections.Generic.List<int> curveVertices=new();
+ void ResetSurfaceCurve(){curveVertices.Clear();curveMesh=null;curvePaths=null;curveClosed=false;Status.Text="Curve reset";}
+ void AppendSurfaceVertex(int vertex){
+ if(curveVertices.Count==0){curveVertices.Add(vertex);return;}
+ var path=curvePaths.Path(curveVertices[curveVertices.Count-1],vertex);
+ for(int i=1;i<path.Count;i++)curveVertices.Add(path[i]);
+ }
+ void PickCurveVertex(int view,Point point){
+ RayMeshGeometry3DHitTestResult nearest=null;
+ VisualTreeHelper.HitTest(ports[view],null,result=>{
+ if(result is RayMeshGeometry3DHitTestResult hit&&ReferenceEquals(hit.VisualHit,scanVisuals[view])&&ReferenceEquals(hit.MeshHit,activeMesh)&&(nearest==null||hit.DistanceToRayOrigin<nearest.DistanceToRayOrigin))nearest=hit;
+ return HitTestResultBehavior.Continue;},new PointHitTestParameters(point));
+ if(nearest==null)return;
+ if(!ReferenceEquals(curveMesh,activeMesh)){ResetSurfaceCurve();curveMesh=activeMesh;curvePaths=new MeshSurfacePaths(activeMesh);}
+ if(curveClosed)return;
+ int v=nearest.VertexWeight1>=nearest.VertexWeight2&&nearest.VertexWeight1>=nearest.VertexWeight3?nearest.VertexIndex1:nearest.VertexWeight2>=nearest.VertexWeight3?nearest.VertexIndex2:nearest.VertexIndex3;
+ try{AppendSurfaceVertex(v);Status.Text="Surface curve: "+curveVertices.Count+" vertices";}catch(Exception ex){Status.Text=ex.Message;}
+ }
  void PickSurface(int view,Point point){
+ if(curvePicking){PickCurveVertex(view,point);return;}
  if(activeMesh==null||scanVisuals[view]==null)return;
  DockPanel target=null;double distance=double.PositiveInfinity;
  VisualTreeHelper.HitTest(ports[view],null,result=>{
