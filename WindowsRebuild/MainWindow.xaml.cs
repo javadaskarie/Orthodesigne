@@ -217,6 +217,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  }catch(Exception ex){Status.Text="Make Solid failed: "+ex.Message;}};
  var curvePanel=new StackPanel();var curveTab=new TabItem{Header="Curve on Surface",Content=curvePanel,Visibility=Visibility.Collapsed};tabs.Items.Add(curveTab);
  var curveButton=new Button{Content="Curve on\nSurface",FontSize=7.65,Width=37.4,Height=37.4,Padding=new Thickness(0)};Raised(curveButton);left.Children.Insert(4,curveButton);curveButton.Click+=(o,e)=>ShowTool(curveTab);
+ var curveUndo=new Button{Content="Undo last point"};curvePanel.Children.Add(curveUndo);curveUndo.Click+=(o,e)=>{if(curveClosed)return;if(curveStops.Count==0)return;int count=curveStops[curveStops.Count-1];curveStops.RemoveAt(curveStops.Count-1);curveVertices.RemoveRange(count,curveVertices.Count-count);RefreshCurveVisual();};
  var curveClose=new Button{Content="Close Curve"};var curveReset=new Button{Content="Reset"};curvePanel.Children.Add(curveClose);curvePanel.Children.Add(curveReset);
  curveReset.Click+=(o,e)=>ResetSurfaceCurve();curveClose.Click+=(o,e)=>{try{if(curveVertices.Count<3)throw new InvalidOperationException("Add at least three points");CloseSurfaceCurve();Status.Text="Closed surface curve";}catch(Exception ex){Status.Text=ex.Message;}};
  tabs.SelectionChanged+=(o,e)=>{if(e.Source!=tabs)return;curvePicking=tabs.SelectedItem==curveTab;curveTab.Visibility=curvePicking?Visibility.Visible:Visibility.Collapsed;};
@@ -397,7 +398,8 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  for(int j=1;j<curveVertices.Count;j++)Tube(curveMesh.Positions[curveVertices[j-1]],curveMesh.Positions[curveVertices[j]]);
  var mat=new EmissiveMaterial(Brushes.Orange);var model=new GeometryModel3D(mesh,mat){BackMaterial=mat};model.Freeze();for(int i=0;i<4;i++){if(ports[i]==null||scanVisuals[i]==null)continue;curveVisuals[i]=new ModelVisual3D{Content=model,Transform=scanVisuals[i].Transform};ports[i].Children.Add(curveVisuals[i]);}
  }
- void ResetSurfaceCurve(){curveVertices.Clear();curveMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
+ readonly System.Collections.Generic.List<int> curveStops=new();
+ void ResetSurfaceCurve(){curveStops.Clear();curveVertices.Clear();curveMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
  void CloseSurfaceCurve(){
  if(curveVertices.Count<3)throw new InvalidOperationException("Add at least three points");
  var closing=curvePaths.Path(curveVertices[curveVertices.Count-1],curveVertices[0]);
@@ -409,9 +411,9 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  curveVertices.Clear();curveVertices.AddRange(candidate);curveClosed=true;RefreshCurveVisual();
  }
  void AppendSurfaceVertex(int vertex){
- if(curveVertices.Count==0){curveVertices.Add(vertex);return;}
+ if(curveVertices.Count==0){curveStops.Add(0);curveVertices.Add(vertex);RefreshCurveVisual();return;}
  var path=curvePaths.Path(curveVertices[curveVertices.Count-1],vertex);
- var used=new System.Collections.Generic.HashSet<int>(curveVertices);for(int i=1;i<path.Count;i++)if(!used.Add(path[i]))throw new InvalidOperationException("Curve cannot retrace an existing segment.");for(int i=1;i<path.Count;i++)curveVertices.Add(path[i]);RefreshCurveVisual();
+ var used=new System.Collections.Generic.HashSet<int>(curveVertices);for(int i=1;i<path.Count;i++)if(!used.Add(path[i]))throw new InvalidOperationException("Curve cannot retrace an existing segment.");if(path.Count>1)curveStops.Add(curveVertices.Count);for(int i=1;i<path.Count;i++)curveVertices.Add(path[i]);RefreshCurveVisual();
  }
  void PickCurveVertex(int view,Point point){
  RayMeshGeometry3DHitTestResult nearest=null;
