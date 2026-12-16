@@ -178,9 +178,27 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var solidPanel=new StackPanel();var solidTab=new TabItem{Header="Make Solid",Content=solidPanel,Visibility=Visibility.Collapsed};tabs.Items.Add(solidTab);
  var solidButton=new Button{Content="◇\nMake Solid",FontSize=7.65,Width=37.4,Height=37.4,Padding=new Thickness(0),ToolTip="Close selected mesh into a solid"};Raised(solidButton);left.Children.Insert(3,solidButton);solidButton.Click+=(o,e)=>ShowTool(solidTab);
  tabs.SelectionChanged+=(o,e)=>{if(e.Source==tabs)solidTab.Visibility=tabs.SelectedItem==solidTab?Visibility.Visible:Visibility.Collapsed;};
- solidPanel.Children.Add(new TextBlock{Text="Close mesh boundaries (Solid)"});var solidApply=new Button{Content="Apply Solid"};solidPanel.Children.Add(solidApply);
+ var patternBox=new ComboBox{ItemsSource=Enum.GetValues(typeof(InfillPatterns.Pattern)),SelectedIndex=0};solidPanel.Children.Add(patternBox);
+ TextBox Number(string label,string value){solidPanel.Children.Add(new TextBlock{Text=label});var box=new TextBox{Text=value};solidPanel.Children.Add(box);return box;}
+ var densityBox=Number("Infill density (%)","30");var cellBox=Number("Cell size (mm)","5");var wallBox=Number("Wall thickness (mm)","2");var stepBox=Number("Voxel resolution (mm)","1");
+ patternBox.SelectionChanged+=(o,e)=>{bool solid=patternBox.SelectedIndex==0;densityBox.IsEnabled=!solid;cellBox.IsEnabled=!solid;if(solid)densityBox.Text="100";};densityBox.Text="100";densityBox.IsEnabled=false;cellBox.IsEnabled=false;
+ var partBox=new ComboBox{ItemsSource=new[]{"Full Model","Infill Only","Wall Only","Section View"},SelectedIndex=0};solidPanel.Children.Add(partBox);
+ var axisBox=new ComboBox{ItemsSource=new[]{"X","Y","Z"},SelectedIndex=2};solidPanel.Children.Add(axisBox);var sectionSlider=new Slider{Minimum=0,Maximum=100,Value=50};solidPanel.Children.Add(sectionSlider);
+ var solidPreview=new Button{Content="Preview"};solidPanel.Children.Add(solidPreview);var solidCancel=new Button{Content="Cancel preview"};solidPanel.Children.Add(solidCancel);var solidApply=new Button{Content="Apply Solid"};solidPanel.Children.Add(solidApply);
+ MeshGeometry3D BuildSolid(int part){
+ var closed=SolidClosure.Close(activeMesh);var pattern=(InfillPatterns.Pattern)patternBox.SelectedItem;
+ if(pattern==InfillPatterns.Pattern.Solid&&part==0)return closed;
+ double density=pattern==InfillPatterns.Pattern.Solid?100:double.Parse(densityBox.Text);double cell=double.Parse(cellBox.Text),wall=double.Parse(wallBox.Text),step=double.Parse(stepBox.Text);
+ if(!double.IsFinite(step)||step<=0)throw new ArgumentException("Invalid resolution");
+ var b=closed.Bounds;double samples=Math.Ceiling(b.SizeX/step)*Math.Ceiling(b.SizeY/step)*Math.Ceiling(b.SizeZ/step);
+ if(samples*(closed.TriangleIndices.Count/3.0)>20000000)throw new InvalidOperationException("Distance calculation budget exceeded; use a smaller mesh or coarser resolution.");
+ return VolumeMeshing.Build(b,MeshDistance.Create(closed),pattern,density,cell,wall,step,out _,part,axisBox.SelectedIndex,sectionSlider.Value/100);
+ }
+ solidPreview.Click+=(o,e)=>{if(activeMesh==null)return;try{var mesh=BuildSolid(partBox.SelectedIndex);mesh.Freeze();var material=new DiffuseMaterial(Brushes.LimeGreen);var model=new GeometryModel3D(mesh,material){BackMaterial=material};model.Freeze();foreach(var visual in scanVisuals)if(visual!=null)visual.Content=model;Status.Text="Solid preview; Apply saves full geometry";}catch(Exception ex){Status.Text="Preview failed: "+ex.Message;}};
+ solidCancel.Click+=(o,e)=>RefreshDisplay();
+ tabs.SelectionChanged+=(o,e)=>{if(e.Source==tabs&&tabs.SelectedItem!=solidTab)RefreshDisplay();};
  solidApply.Click+=(o,e)=>{if(activeMesh==null||activeMesh.TriangleIndices.Count==0){Status.Text="Select a mesh first";return;}try{
- var old=activeMesh;var oldColors=ScanReader.Colors.ToArray();var next=SolidClosure.Close(old);next.Freeze();
+ var old=activeMesh;var oldColors=ScanReader.Colors.ToArray();var next=BuildSolid(0);next.Freeze();
  void SetSolid(MeshGeometry3D mesh,Color?[] colors){ClearClean();activeMesh=mesh;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(colors);Properties.Text=(mesh.TriangleIndices.Count/3).ToString("N0")+" triangles";RefreshDisplay();}
  SetSolid(next,Array.Empty<Color?>());AddLayerRow("Solid",true);var solidRow=Layers.Items[Layers.Items.Count-1];editHistory.Record(()=>{Layers.Items.Remove(solidRow);SetSolid(old,oldColors);},()=>{Layers.Items.Add(solidRow);SetSolid(next,Array.Empty<Color?>());});Status.Text="Closed solid created as independent layer";
  }catch(Exception ex){Status.Text="Make Solid failed: "+ex.Message;}};
