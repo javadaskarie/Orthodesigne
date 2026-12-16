@@ -435,7 +435,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var mat=new EmissiveMaterial(Brushes.LimeGreen);var model=new Model3DGroup();model.Children.Add(new GeometryModel3D(mesh,mat){BackMaterial=mat});var markers=new MeshGeometry3D();foreach(int id in curveControls){var p=curveMesh.Positions[id];double q=radius*3;int n=markers.Positions.Count;foreach(var d in new[]{new Vector3D(q,0,0),new Vector3D(-q,0,0),new Vector3D(0,q,0),new Vector3D(0,-q,0),new Vector3D(0,0,q),new Vector3D(0,0,-q)})markers.Positions.Add(p+d);foreach(int k in new[]{0,2,4,2,1,4,1,3,4,3,0,4,2,0,5,1,2,5,3,1,5,0,3,5})markers.TriangleIndices.Add(n+k);}var markerMat=new DiffuseMaterial(Brushes.Black);if(curveShowPoints)model.Children.Add(new GeometryModel3D(markers,markerMat){BackMaterial=markerMat});model.Freeze();for(int i=0;i<4;i++){if(ports[i]==null||scanVisuals[i]==null)continue;curveVisuals[i]=new ModelVisual3D{Content=model,Transform=scanVisuals[i].Transform};ports[i].Children.Add(curveVisuals[i]);}
  }
  readonly System.Collections.Generic.List<int> curveStops=new();
- void ResetSurfaceCurve(){curveUndoHistory.Clear();curveRedoHistory.Clear();curvePreview=null;curveSmoothStrength=0;curveControls.Clear();curveMoveIndex=-1;curveStops.Clear();curveVertices.Clear();curveMesh=null;curveSourceMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
+ void ResetSurfaceCurve(){guideRoutes.Clear();guidePaths=null;curveUndoHistory.Clear();curveRedoHistory.Clear();curvePreview=null;curveSmoothStrength=0;curveControls.Clear();curveMoveIndex=-1;curveStops.Clear();curveVertices.Clear();curveMesh=null;curveSourceMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
  readonly System.Collections.Generic.List<int> curveControls=new();
  MeshGeometry3D curveSourceMesh;
  sealed class SavedCurveLayer{
@@ -540,12 +540,20 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  return HitTestResultBehavior.Continue;},new PointHitTestParameters(point));
  return nearest;
  }
+ MeshSurfacePaths guidePaths;
+ double guideStrength;
+ readonly System.Collections.Generic.Dictionary<(int,int),System.Collections.Generic.List<int>> guideRoutes=new System.Collections.Generic.Dictionary<(int,int),System.Collections.Generic.List<int>>();
  void DrawCurveGuide(int view,Point pointer,RayMeshGeometry3DHitTestResult hit,Canvas overlay){
  var circle=new System.Windows.Shapes.Ellipse{Width=10,Height=10,Stroke=Brushes.Black,StrokeThickness=1.5,Fill=Brushes.Transparent};Canvas.SetLeft(circle,pointer.X-5);Canvas.SetTop(circle,pointer.Y-5);
  if(curveMesh!=null&&ReferenceEquals(curveSourceMesh,activeMesh)&&((!curveClosed&&curveEditMode==0)||(curveEditMode==3&&curveMoveIndex>=0))&&curveControls.Count>0){
  try{var a=activeMesh.Positions[hit.VertexIndex1];var b=activeMesh.Positions[hit.VertexIndex2];var c=activeMesh.Positions[hit.VertexIndex3];var exact=a+hit.VertexWeight2*(b-a)+hit.VertexWeight3*(c-a);
- var refined=curveMesh.Clone();int target=InsertCurveFacePoint(refined,exact);var paths=new MeshSurfacePaths(refined);void PreviewSegment(int from,int to){if(from==to)return;var route=paths.SmoothPath(from,to,curveSmoothStrength);var points=new PointCollection();foreach(int id in route){var q=ProjectClean(view,refined.Positions[id]);if(q.HasValue)points.Add(q.Value);}if(points.Count>1)overlay.Children.Add(new System.Windows.Shapes.Polyline{Points=points,Stroke=Brushes.LimeGreen,StrokeThickness=1.2,StrokeLineJoin=PenLineJoin.Round});}
- if(curveEditMode==3){int n=curveControls.Count,k=curveMoveIndex;if(k>0||curveClosed)PreviewSegment(curveControls[(k+n-1)%n],target);if(k+1<n||curveClosed)PreviewSegment(target,curveControls[(k+1)%n]);}else PreviewSegment(curveControls[curveControls.Count-1],target);
+ int target=hit.VertexWeight1>=hit.VertexWeight2&&hit.VertexWeight1>=hit.VertexWeight3?hit.VertexIndex1:hit.VertexWeight2>=hit.VertexWeight3?hit.VertexIndex2:hit.VertexIndex3;
+ if(!ReferenceEquals(guidePaths,curvePaths)||guideStrength!=curveSmoothStrength){guideRoutes.Clear();guidePaths=curvePaths;guideStrength=curveSmoothStrength;}
+ void PreviewSegment(int from,int to){
+ var key=(from,to);if(!guideRoutes.TryGetValue(key,out var route)){if(guideRoutes.Count>=8)guideRoutes.Clear();route=from==to?new System.Collections.Generic.List<int>{from}:new System.Collections.Generic.List<int>(curvePaths.SmoothPath(from,to,curveSmoothStrength));guideRoutes[key]=route;}
+ var points=new PointCollection();foreach(int id in route){var q=ProjectClean(view,curveMesh.Positions[id]);if(q.HasValue)points.Add(q.Value);}var end=ProjectClean(view,exact);if(end.HasValue)points.Add(end.Value);
+ if(points.Count>1)overlay.Children.Add(new System.Windows.Shapes.Polyline{Points=points,Stroke=Brushes.LimeGreen,StrokeThickness=1.2,StrokeLineJoin=PenLineJoin.Round});}
+ if(curveEditMode==3){int n=curveControls.Count,k=curveMoveIndex;if(k>0||curveClosed)PreviewSegment(curveControls[(k+n-1)%n],target);if(k+1<n||curveClosed)PreviewSegment(curveControls[(k+1)%n],target);}else PreviewSegment(curveControls[curveControls.Count-1],target);
  }catch(InvalidOperationException){}catch(ArgumentException){}
  }
  overlay.Children.Add(circle);
