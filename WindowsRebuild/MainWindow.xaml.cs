@@ -506,6 +506,16 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  RebuildCurve(next,curveClosed);Status.Text="Curve control points: "+curveControls.Count;
  }
  // Split the containing triangle without moving the scan or existing vertex indices.
+ // Refine only the private curve reference, preserving original surface and vertex IDs.
+ static MeshGeometry3D RefineCurveReference(MeshGeometry3D source){
+ if(source.TriangleIndices.Count>300000)return source.Clone();
+ var m=new MeshGeometry3D();foreach(var p in source.Positions)m.Positions.Add(p);
+ var mids=new System.Collections.Generic.Dictionary<(int,int),int>();
+ int Mid(int a,int b){var key=(Math.Min(a,b),Math.Max(a,b));if(mids.TryGetValue(key,out int id))return id;id=m.Positions.Count;m.Positions.Add(source.Positions[a]+(source.Positions[b]-source.Positions[a])*.5);mids[key]=id;return id;}
+ void Tri(int a,int b,int c){m.TriangleIndices.Add(a);m.TriangleIndices.Add(b);m.TriangleIndices.Add(c);}
+ var t=source.TriangleIndices;for(int i=0;i<t.Count;i+=3){int a=t[i],b=t[i+1],c=t[i+2],ab=Mid(a,b),bc=Mid(b,c),ca=Mid(c,a);Tri(a,ab,ca);Tri(ab,b,bc);Tri(ca,bc,c);Tri(ab,bc,ca);}
+ return m;
+ }
  static int InsertCurveFacePoint(MeshGeometry3D m,Point3D p){
  var t=m.TriangleIndices;
  for(int i=0;i<t.Count;i+=3){
@@ -544,7 +554,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var nearest=CurveHit(view,point);
  if(nearest==null)return;
  if(curvePreview!=null){curvePreview=null;RefreshCurveVisual();}
- if(!ReferenceEquals(curveSourceMesh,activeMesh)){ResetSurfaceCurve();curveSourceMesh=activeMesh;curveMesh=activeMesh.Clone();curvePaths=new MeshSurfacePaths(curveMesh);}
+ if(!ReferenceEquals(curveSourceMesh,activeMesh)){ResetSurfaceCurve();curveSourceMesh=activeMesh;curveMesh=RefineCurveReference(activeMesh);curvePaths=new MeshSurfacePaths(curveMesh);}
  if(curveClosed&&curveEditMode==0)return;
  int v=nearest.VertexWeight1>=nearest.VertexWeight2&&nearest.VertexWeight1>=nearest.VertexWeight3?nearest.VertexIndex1:nearest.VertexWeight2>=nearest.VertexWeight3?nearest.VertexIndex2:nearest.VertexIndex3;
  try{
