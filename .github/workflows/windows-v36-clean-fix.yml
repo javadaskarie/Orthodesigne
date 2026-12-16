@@ -23,3 +23,5 @@ jobs:
 # Build checkpoint: dedicated spine alignment.
 
 # Build checkpoint: unified Align Scan torso orientation.
+
+# Build checkpoint: upright centered torso perspective.
