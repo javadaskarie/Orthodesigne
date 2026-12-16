@@ -557,7 +557,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var mat=new EmissiveMaterial(Brushes.LimeGreen);var model=new Model3DGroup();model.Children.Add(new GeometryModel3D(mesh,mat){BackMaterial=mat});var markers=new MeshGeometry3D();foreach(int id in curveControls){var p=CurvePosition(id);double q=radius*3;int n=markers.Positions.Count;foreach(var d in new[]{new Vector3D(q,0,0),new Vector3D(-q,0,0),new Vector3D(0,q,0),new Vector3D(0,-q,0),new Vector3D(0,0,q),new Vector3D(0,0,-q)})markers.Positions.Add(p+d);foreach(int k in new[]{0,2,4,2,1,4,1,3,4,3,0,4,2,0,5,1,2,5,3,1,5,0,3,5})markers.TriangleIndices.Add(n+k);}var markerMat=new DiffuseMaterial(Brushes.Black);if(curveShowPoints)model.Children.Add(new GeometryModel3D(markers,markerMat){BackMaterial=markerMat});model.Freeze();for(int i=0;i<4;i++){if(ports[i]==null||scanVisuals[i]==null)continue;curveVisuals[i]=new ModelVisual3D{Content=model,Transform=scanVisuals[i].Transform};ports[i].Children.Add(curveVisuals[i]);}
  }
  readonly System.Collections.Generic.List<int> curveStops=new();
- void ResetSurfaceCurve(){regionalTransition.Clear();ClearLivePanel();smoothIndexMesh=null;smoothFaces=null;curveOffsets.Clear();guideRoutes.Clear();guidePaths=null;curveUndoHistory.Clear();curveRedoHistory.Clear();curvePreview=null;curveSmoothStrength=0;curveControls.Clear();curveMoveIndex=-1;curveStops.Clear();curveVertices.Clear();curveMesh=null;curveSourceMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
+ void ResetSurfaceCurve(){indexedCurveMesh=null;curveTriangleIndex=null;regionalTransition.Clear();ClearLivePanel();smoothIndexMesh=null;smoothFaces=null;curveOffsets.Clear();guideRoutes.Clear();guidePaths=null;curveUndoHistory.Clear();curveRedoHistory.Clear();curvePreview=null;curveSmoothStrength=0;curveControls.Clear();curveMoveIndex=-1;curveStops.Clear();curveVertices.Clear();curveMesh=null;curveSourceMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
  readonly System.Collections.Generic.List<int> curveControls=new();
  MeshGeometry3D curveSourceMesh;
  sealed class SavedCurveLayer{
@@ -639,9 +639,23 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var t=source.TriangleIndices;for(int i=0;i<t.Count;i+=3){int a=t[i],b=t[i+1],c=t[i+2],ab=Mid(a,b),bc=Mid(b,c),ca=Mid(c,a);Tri(a,ab,ca);Tri(ab,b,bc);Tri(ca,bc,c);Tri(ab,bc,ca);}
  return m;
  }
- static int InsertCurveFacePoint(MeshGeometry3D m,Point3D p){
+ sealed class CurveTriangleBvh{
+ readonly MeshGeometry3D mesh;
+ readonly int[] faces;
+ readonly Rect3D[] bounds;
+ sealed class Node{internal Rect3D Box;internal int Start,Count;internal Node Left,Right;}
+ readonly Node root;
+ internal CurveTriangleBvh(MeshGeometry3D m){mesh=m;int n=m.TriangleIndices.Count/3;faces=new int[n];bounds=new Rect3D[n];for(int i=0;i<n;i++){faces[i]=i;var b=new Rect3D(m.Positions[m.TriangleIndices[3*i]],new Size3D(0,0,0));b.Union(m.Positions[m.TriangleIndices[3*i+1]]);b.Union(m.Positions[m.TriangleIndices[3*i+2]]);bounds[i]=b;}if(n>0)root=Build(0,n);}
+ Node Build(int start,int count){var box=Rect3D.Empty;for(int i=start;i<start+count;i++)box.Union(bounds[faces[i]]);var node=new Node{Box=box,Start=start,Count=count};if(count<=16)return node;int axis=box.SizeX>=box.SizeY&&box.SizeX>=box.SizeZ?0:box.SizeY>=box.SizeZ?1:2;double Center(int id){var b=bounds[id];return axis==0?b.X+b.SizeX*.5:axis==1?b.Y+b.SizeY*.5:b.Z+b.SizeZ*.5;}Array.Sort(faces,start,count,System.Collections.Generic.Comparer<int>.Create((a,b)=>Center(a).CompareTo(Center(b))));int half=count/2;node.Left=Build(start,half);node.Right=Build(start+half,count-half);return node;}
+ internal System.Collections.Generic.List<int> Candidates(Point3D p,double epsilon){var result=new System.Collections.Generic.List<int>();void Visit(Node n){if(n==null)return;var b=n.Box;if(p.X<b.X-epsilon||p.X>b.X+b.SizeX+epsilon||p.Y<b.Y-epsilon||p.Y>b.Y+b.SizeY+epsilon||p.Z<b.Z-epsilon||p.Z>b.Z+b.SizeZ+epsilon)return;if(n.Left!=null){Visit(n.Left);Visit(n.Right);}else for(int i=n.Start;i<n.Start+n.Count;i++)result.Add(faces[i]*3);}Visit(root);return result;}
+ }
+ MeshGeometry3D indexedCurveMesh;
+ CurveTriangleBvh curveTriangleIndex;
+ int InsertCurveFacePoint(MeshGeometry3D m,Point3D p){
+ if(!ReferenceEquals(indexedCurveMesh,curveMesh)||curveTriangleIndex==null){curveTriangleIndex=new CurveTriangleBvh(curveMesh);indexedCurveMesh=curveMesh;}
+ var candidates=curveTriangleIndex.Candidates(p,1e-5);
  var t=m.TriangleIndices;
- for(int i=0;i<t.Count;i+=3){
+ foreach(int i in candidates){
  int a=t[i],b=t[i+1],c=t[i+2];var o=m.Positions[a];var u=m.Positions[b]-o;var v=m.Positions[c]-o;var w=p-o;
  double uu=u.LengthSquared,vv=v.LengthSquared,uv=Vector3D.DotProduct(u,v),wu=Vector3D.DotProduct(w,u),wv=Vector3D.DotProduct(w,v),den=uu*vv-uv*uv;
  if(den<=1e-20)continue;double y=(vv*wu-uv*wv)/den,z=(uu*wv-uv*wu)/den,x=1-y-z;
@@ -650,7 +664,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  // Edge points need a conforming split of every incident face.
  int e0=-1,e1=-1;if(x<1e-8){e0=b;e1=c;}else if(y<1e-8){e0=c;e1=a;}else if(z<1e-8){e0=a;e1=b;}
  int n=m.Positions.Count;m.Positions.Add(p);
- if(e0>=0){int count=t.Count;for(int k=0;k<count;k+=3){for(int j=0;j<3;j++){int f=t[k+j],g=t[k+(j+1)%3],h=t[k+(j+2)%3];if(!((f==e0&&g==e1)||(f==e1&&g==e0)))continue;t[k]=f;t[k+1]=n;t[k+2]=h;t.Add(n);t.Add(g);t.Add(h);break;}}}
+ if(e0>=0){foreach(int k in candidates){for(int j=0;j<3;j++){int f=t[k+j],g=t[k+(j+1)%3],h=t[k+(j+2)%3];if(!((f==e0&&g==e1)||(f==e1&&g==e0)))continue;t[k]=f;t[k+1]=n;t[k+2]=h;t.Add(n);t.Add(g);t.Add(h);break;}}}
  else{t[i]=a;t[i+1]=b;t[i+2]=n;foreach(int k in new[]{b,c,n,c,a,n})t.Add(k);}
  return n;
  }
