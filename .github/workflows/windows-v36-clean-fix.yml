@@ -16,3 +16,5 @@ jobs:
         with:
           name: Orthodesign-Windows-v36-clean-fix
           path: publish/
+
+# Manual build requested for the latest saved revision.
