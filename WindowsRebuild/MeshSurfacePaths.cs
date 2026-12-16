@@ -39,18 +39,25 @@ internal sealed class MeshSurfacePaths {
  while(queue.TryDequeue(out var state,out double cost)){
  if(cost>costs[state])continue;
  int a=state.Item1,b=state.Item2;
- if(b==end){var result=new List<int>();var cursor=state;while(true){result.Add(cursor.Item2);if(cursor==initial)break;cursor=previous[cursor];}result.Reverse();return result;}
+ if(b==end){var result=new List<int>();var cursor=state;while(true){result.Add(cursor.Item2);if(cursor==initial)break;cursor=previous[cursor];}result.Reverse();return FairEdges(result,strength);}
  foreach(int c in neighbors[b]){
  if(c==a||c==b)continue;
  var outgoing=mesh.Positions[c]-mesh.Positions[b];double length=outgoing.Length;if(length<1e-12)continue;
  double penalty=0;
- if(a>=0){var incoming=mesh.Positions[b]-mesh.Positions[a];double l=incoming.Length;if(l>1e-12){double cosine=Math.Clamp(Vector3D.DotProduct(incoming,outgoing)/(l*length),-1,1);penalty=4*strength*Math.Min(l,length)*(1-cosine);}}
+ if(a>=0){var incoming=mesh.Positions[b]-mesh.Positions[a];double l=incoming.Length;if(l>1e-12){double cosine=Math.Clamp(Vector3D.DotProduct(incoming,outgoing)/(l*length),-1,1);penalty=12*strength*strength*Math.Min(l,length)*(1-cosine);}}
  var next=(b,c);double value=cost+length+penalty;
  if(costs.TryGetValue(next,out double old)&&old<=value)continue;
  costs[next]=value;previous[next]=state;queue.Enqueue(next,value);
  }
  }
  throw new InvalidOperationException("Disconnected surface.");
+ }
+ // Local topology-preserving fairing: only replace a corner by an existing mesh edge or a shared neighbor.
+ List<int> FairEdges(List<int> path,double strength){
+ var used=new HashSet<int>(path);
+ double Energy(int a,int b,int c){var u=mesh.Positions[b]-mesh.Positions[a];var v=mesh.Positions[c]-mesh.Positions[b];double l=u.Length,m=v.Length;if(l<1e-12||m<1e-12)return double.PositiveInfinity;return l+m+12*strength*strength*Math.Min(l,m)*(1-Math.Clamp(Vector3D.DotProduct(u,v)/(l*m),-1,1));}
+ for(int pass=0;pass<Math.Max(1,(int)(strength*8));pass++){bool changed=false;for(int i=1;i<path.Count-1;i++){int a=path[i-1],b=path[i],c=path[i+1];double best=Energy(a,b,c);int chosen=b;foreach(int q in neighbors[a]){if(used.Contains(q)||!neighbors[c].Contains(q))continue;double score=Energy(a,q,c);if(i>1)score+=Energy(path[i-2],a,q)-Energy(path[i-2],a,b);if(i+2<path.Count)score+=Energy(q,c,path[i+2])-Energy(b,c,path[i+2]);if(score<best-1e-9){best=score;chosen=q;}}if(chosen!=b){used.Remove(b);used.Add(chosen);path[i]=chosen;changed=true;}}if(!changed)break;}
+ return path;
  }
  // The selected seed face determines which side of the closed edge path is extracted.
  // Locate the selected side on the refined curve mesh, not the original scan indices.
