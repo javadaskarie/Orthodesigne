@@ -233,7 +233,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  smoothCancel.Click+=(o,e)=>{curvePreview=null;curveStrength.Value=curveSmoothStrength*100;RefreshCurveVisual();};
  var saveCurve=new Button{Content="Save Curve Layer"};curvePanel.Children.Add(saveCurve);saveCurve.Click+=(o,e)=>{try{SaveCurveLayer();}catch(Exception ex){Status.Text=ex.Message;}};
  var createPanel=new Button{Content="Create Surface"};curvePanel.Children.Add(createPanel);createPanel.Click+=(o,e)=>{try{CreateLivePanel();}catch(Exception ex){ClearLivePanel();Status.Text=ex.Message;}};
- curvePanel.Children.Add(new TextBlock{Text="Transition Distance (mm)"});var transitionSlider=new Slider{Minimum=1,Maximum=100,Value=30};curvePanel.Children.Add(transitionSlider);transitionSlider.ValueChanged+=(o,e)=>{panelTransition=e.NewValue;RefreshLivePanel();};
+ curvePanel.Children.Add(new TextBlock{Text="Transition Distance (mm)"});var transitionSlider=new Slider{Minimum=1,Maximum=100,Value=30};curvePanel.Children.Add(transitionSlider);var regionPicker=new ComboBox();curvePanel.Children.Add(regionPicker);var regionApply=new Button{Content="Apply region"};var regionCancel=new Button{Content="Cancel region"};curvePanel.Children.Add(regionApply);curvePanel.Children.Add(regionCancel);int regionId=-1;double regionOriginal=30;bool regionSync=false;regionPicker.DropDownOpened+=(o,e)=>{regionPicker.Items.Clear();for(int k=0;k<curveControls.Count;k++)regionPicker.Items.Add("P"+(k+1));};regionPicker.SelectionChanged+=(o,e)=>{if(regionPicker.SelectedIndex<0||regionPicker.SelectedIndex>=curveControls.Count)return;regionId=curveControls[regionPicker.SelectedIndex];regionOriginal=TransitionAt(regionId);regionSync=true;transitionSlider.Value=regionOriginal;regionSync=false;};transitionSlider.ValueChanged+=(o,e)=>{if(regionSync||regionId<0||!curveControls.Contains(regionId))return;regionalTransition[regionId]=e.NewValue;RefreshLivePanel();};regionApply.Click+=(o,e)=>{if(regionId>=0)regionOriginal=TransitionAt(regionId);};regionCancel.Click+=(o,e)=>{if(regionId<0)return;regionalTransition[regionId]=regionOriginal;regionSync=true;transitionSlider.Value=regionOriginal;regionSync=false;RefreshLivePanel();};
  var curveClose=new Button{Content="Close Curve"};curveToggleButton=curveClose;var curveReset=new Button{Content="Reset"};curvePanel.Children.Add(curveClose);curvePanel.Children.Add(curveReset);
  curveReset.Click+=(o,e)=>ResetSurfaceCurve();curveClose.Click+=(o,e)=>{try{if(curveClosed)RebuildCurve(new System.Collections.Generic.List<int>(curveControls),false);else{if(curveControls.Count<3)throw new InvalidOperationException("Add at least three points");CloseSurfaceCurve();}}catch(Exception ex){Status.Text=ex.Message;}};
  tabs.SelectionChanged+=(o,e)=>{if(e.Source!=tabs)return;curvePicking=tabs.SelectedItem==curveTab;if(!curvePicking)foreach(var canvas in cleanOverlays)canvas?.Children.Clear();curveTab.Visibility=curvePicking?Visibility.Visible:Visibility.Collapsed;};
@@ -517,6 +517,10 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  System.Collections.Generic.Dictionary<int,int> panelMap;
  int[] panelLoop;
  double panelTransition=30;
+ readonly System.Collections.Generic.Dictionary<int,double> regionalTransition=new();
+ double TransitionAt(int id)=>regionalTransition.TryGetValue(id,out double d)?d:30;
+ double[] BoundaryTransitions(){var widths=new double[panelLoop.Length];int left=0;while(left<panelLoop.Length-1){int right=left+1;while(right<panelLoop.Length-1&&!curveControls.Contains(panelLoop[right]))right++;double total=0;for(int j=left+1;j<=right;j++)total+=(curveMesh.Positions[panelLoop[j]]-curveMesh.Positions[panelLoop[j-1]]).Length;double d=0; widths[left]=TransitionAt(panelLoop[left]);for(int j=left+1;j<=right;j++){d+=(curveMesh.Positions[panelLoop[j]]-curveMesh.Positions[panelLoop[j-1]]).Length;double f=total>1e-12?d/total:(double)(j-left)/(right-left);widths[j]=(1-f)*TransitionAt(panelLoop[left])+f*TransitionAt(panelLoop[right]);}left=right;}return widths;}
+
  double[] panelDistances;
  int[] panelNearest;
  readonly ModelVisual3D[] livePanelVisuals=new ModelVisual3D[4];
@@ -535,9 +539,9 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  if(panelReference==null)return;
  if(!curveClosed||!ReferenceEquals(panelSource,curveMesh)||panelLoop.Length!=curveVertices.Count){ClearLivePanel();return;}
  for(int j=0;j<panelLoop.Length;j++)if(panelLoop[j]!=curveVertices[j]){ClearLivePanel();return;}
- var boundary=CurveDisplayPositions(curveVertices);var offsets=new Vector3D[boundary.Length];for(int j=0;j<boundary.Length;j++)offsets[j]=boundary[j]-curveMesh.Positions[panelLoop[j]];
+ var widths=BoundaryTransitions();var boundary=CurveDisplayPositions(curveVertices);var offsets=new Vector3D[boundary.Length];for(int j=0;j<boundary.Length;j++)offsets[j]=boundary[j]-curveMesh.Positions[panelLoop[j]];
  var mesh=new MeshGeometry3D{TriangleIndices=panelReference.TriangleIndices};
- for(int i=0;i<panelReference.Positions.Count;i++){var p=panelReference.Positions[i];int j=panelNearest[i];double t=Math.Min(1,panelDistances[i]/Math.Max(.01,panelTransition));double w=1-t*t*t*(10+t*(-15+6*t));mesh.Positions.Add(j<0?p:p+w*offsets[j]);}
+ for(int i=0;i<panelReference.Positions.Count;i++){var p=panelReference.Positions[i];int j=panelNearest[i];double t=Math.Min(1,panelDistances[i]/Math.Max(.01,j<0?30:widths[j]));double w=1-t*t*t*(10+t*(-15+6*t));mesh.Positions.Add(j<0?p:p+w*offsets[j]);}
  for(int j=0;j<boundary.Length;j++)mesh.Positions[panelMap[panelLoop[j]]]=boundary[j];
  mesh.Freeze();var mat=new DiffuseMaterial(Brushes.LightSkyBlue);var model=new GeometryModel3D(mesh,mat){BackMaterial=mat};model.Freeze();
  for(int i=0;i<4;i++){if(ports[i]==null||scanVisuals[i]==null)continue;if(livePanelVisuals[i]==null){livePanelVisuals[i]=new ModelVisual3D();ports[i].Children.Add(livePanelVisuals[i]);}livePanelVisuals[i].Transform=scanVisuals[i].Transform;livePanelVisuals[i].Content=model;}
@@ -553,7 +557,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var mat=new EmissiveMaterial(Brushes.LimeGreen);var model=new Model3DGroup();model.Children.Add(new GeometryModel3D(mesh,mat){BackMaterial=mat});var markers=new MeshGeometry3D();foreach(int id in curveControls){var p=CurvePosition(id);double q=radius*3;int n=markers.Positions.Count;foreach(var d in new[]{new Vector3D(q,0,0),new Vector3D(-q,0,0),new Vector3D(0,q,0),new Vector3D(0,-q,0),new Vector3D(0,0,q),new Vector3D(0,0,-q)})markers.Positions.Add(p+d);foreach(int k in new[]{0,2,4,2,1,4,1,3,4,3,0,4,2,0,5,1,2,5,3,1,5,0,3,5})markers.TriangleIndices.Add(n+k);}var markerMat=new DiffuseMaterial(Brushes.Black);if(curveShowPoints)model.Children.Add(new GeometryModel3D(markers,markerMat){BackMaterial=markerMat});model.Freeze();for(int i=0;i<4;i++){if(ports[i]==null||scanVisuals[i]==null)continue;curveVisuals[i]=new ModelVisual3D{Content=model,Transform=scanVisuals[i].Transform};ports[i].Children.Add(curveVisuals[i]);}
  }
  readonly System.Collections.Generic.List<int> curveStops=new();
- void ResetSurfaceCurve(){ClearLivePanel();smoothIndexMesh=null;smoothFaces=null;curveOffsets.Clear();guideRoutes.Clear();guidePaths=null;curveUndoHistory.Clear();curveRedoHistory.Clear();curvePreview=null;curveSmoothStrength=0;curveControls.Clear();curveMoveIndex=-1;curveStops.Clear();curveVertices.Clear();curveMesh=null;curveSourceMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
+ void ResetSurfaceCurve(){regionalTransition.Clear();ClearLivePanel();smoothIndexMesh=null;smoothFaces=null;curveOffsets.Clear();guideRoutes.Clear();guidePaths=null;curveUndoHistory.Clear();curveRedoHistory.Clear();curvePreview=null;curveSmoothStrength=0;curveControls.Clear();curveMoveIndex=-1;curveStops.Clear();curveVertices.Clear();curveMesh=null;curveSourceMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
  readonly System.Collections.Generic.List<int> curveControls=new();
  MeshGeometry3D curveSourceMesh;
  sealed class SavedCurveLayer{
