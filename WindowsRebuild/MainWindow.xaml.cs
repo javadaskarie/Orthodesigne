@@ -644,9 +644,20 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  readonly Rect3D[] bounds;
  sealed class Node{internal Rect3D Box;internal int Start,Count;internal Node Left,Right;}
  readonly Node root;
+ readonly Rect3D[] appendedBounds=Array.Empty<Rect3D>();
+ // Splitting a triangle only shrinks its original bounds; retain the immutable
+ // base tree and index newly appended triangles separately per mesh snapshot.
+ CurveTriangleBvh(CurveTriangleBvh previous,MeshGeometry3D m){
+ faces=previous.faces;bounds=previous.bounds;root=previous.root;
+ int extra=m.TriangleIndices.Count/3-faces.Length;
+ appendedBounds=new Rect3D[extra];
+ Array.Copy(previous.appendedBounds,appendedBounds,previous.appendedBounds.Length);
+ for(int j=previous.appendedBounds.Length;j<extra;j++){int i=3*(faces.Length+j);var b=new Rect3D(m.Positions[m.TriangleIndices[i]],new Size3D(0,0,0));b.Union(m.Positions[m.TriangleIndices[i+1]]);b.Union(m.Positions[m.TriangleIndices[i+2]]);appendedBounds[j]=b;}
+ }
+ internal CurveTriangleBvh AfterSplit(MeshGeometry3D m)=>m.TriangleIndices.Count/3-faces.Length>2048?new CurveTriangleBvh(m):new CurveTriangleBvh(this,m);
  internal CurveTriangleBvh(MeshGeometry3D m){int n=m.TriangleIndices.Count/3;faces=new int[n];bounds=new Rect3D[n];for(int i=0;i<n;i++){faces[i]=i;var b=new Rect3D(m.Positions[m.TriangleIndices[3*i]],new Size3D(0,0,0));b.Union(m.Positions[m.TriangleIndices[3*i+1]]);b.Union(m.Positions[m.TriangleIndices[3*i+2]]);bounds[i]=b;}if(n>0)root=Build(0,n);}
  Node Build(int start,int count){var box=Rect3D.Empty;for(int i=start;i<start+count;i++)box.Union(bounds[faces[i]]);var node=new Node{Box=box,Start=start,Count=count};if(count<=16)return node;int axis=box.SizeX>=box.SizeY&&box.SizeX>=box.SizeZ?0:box.SizeY>=box.SizeZ?1:2;double Center(int id){var b=bounds[id];return axis==0?b.X+b.SizeX*.5:axis==1?b.Y+b.SizeY*.5:b.Z+b.SizeZ*.5;}Array.Sort(faces,start,count,System.Collections.Generic.Comparer<int>.Create((a,b)=>Center(a).CompareTo(Center(b))));int half=count/2;node.Left=Build(start,half);node.Right=Build(start+half,count-half);return node;}
- internal System.Collections.Generic.List<int> Candidates(Point3D p,double epsilon){var result=new System.Collections.Generic.List<int>();void Visit(Node n){if(n==null)return;var b=n.Box;if(p.X<b.X-epsilon||p.X>b.X+b.SizeX+epsilon||p.Y<b.Y-epsilon||p.Y>b.Y+b.SizeY+epsilon||p.Z<b.Z-epsilon||p.Z>b.Z+b.SizeZ+epsilon)return;if(n.Left!=null){Visit(n.Left);Visit(n.Right);}else for(int i=n.Start;i<n.Start+n.Count;i++){int id=faces[i];var q=bounds[id];if(p.X>=q.X-epsilon&&p.X<=q.X+q.SizeX+epsilon&&p.Y>=q.Y-epsilon&&p.Y<=q.Y+q.SizeY+epsilon&&p.Z>=q.Z-epsilon&&p.Z<=q.Z+q.SizeZ+epsilon)result.Add(id*3);}}Visit(root);return result;}
+ internal System.Collections.Generic.List<int> Candidates(Point3D p,double epsilon){var result=new System.Collections.Generic.List<int>();void Visit(Node n){if(n==null)return;var b=n.Box;if(p.X<b.X-epsilon||p.X>b.X+b.SizeX+epsilon||p.Y<b.Y-epsilon||p.Y>b.Y+b.SizeY+epsilon||p.Z<b.Z-epsilon||p.Z>b.Z+b.SizeZ+epsilon)return;if(n.Left!=null){Visit(n.Left);Visit(n.Right);}else for(int i=n.Start;i<n.Start+n.Count;i++){int id=faces[i];var q=bounds[id];if(p.X>=q.X-epsilon&&p.X<=q.X+q.SizeX+epsilon&&p.Y>=q.Y-epsilon&&p.Y<=q.Y+q.SizeY+epsilon&&p.Z>=q.Z-epsilon&&p.Z<=q.Z+q.SizeZ+epsilon)result.Add(id*3);}}Visit(root);for(int j=0;j<appendedBounds.Length;j++){var q=appendedBounds[j];if(p.X>=q.X-epsilon&&p.X<=q.X+q.SizeX+epsilon&&p.Y>=q.Y-epsilon&&p.Y<=q.Y+q.SizeY+epsilon&&p.Z>=q.Z-epsilon&&p.Z<=q.Z+q.SizeZ+epsilon)result.Add((faces.Length+j)*3);}return result;}
  }
  readonly System.Runtime.CompilerServices.ConditionalWeakTable<MeshGeometry3D,CurveTriangleBvh> curveIndexCache=new();
  MeshGeometry3D indexedCurveMesh;
@@ -666,6 +677,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  int n=m.Positions.Count;m.Positions.Add(p);
  if(e0>=0){foreach(int k in candidates){for(int j=0;j<3;j++){int f=t[k+j],g=t[k+(j+1)%3],h=t[k+(j+2)%3];if(!((f==e0&&g==e1)||(f==e1&&g==e0)))continue;t[k]=f;t[k+1]=n;t[k+2]=h;t.Add(n);t.Add(g);t.Add(h);break;}}}
  else{t[i]=a;t[i+1]=b;t[i+2]=n;foreach(int k in new[]{b,c,n,c,a,n})t.Add(k);}
+ curveIndexCache.Add(m,curveTriangleIndex.AfterSplit(m));
  return n;
  }
  throw new InvalidOperationException("Surface point could not be located on curve mesh.");
