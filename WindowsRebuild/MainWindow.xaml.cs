@@ -488,6 +488,29 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  MeshSurfacePaths curvePaths;
  readonly System.Collections.Generic.List<int> curveVertices=new();
  readonly ModelVisual3D[] curveVisuals=new ModelVisual3D[4];
+ // Reference patch preserves anatomical coordinates and original vertex correspondence.
+ (MeshGeometry3D Mesh,System.Collections.Generic.Dictionary<int,int> Map) ExtractCurveReferencePatch(){
+ if(!curveClosed||curveMesh==null||curveVertices.Count<4)throw new InvalidOperationException("Close the curve first.");
+ long EdgeKey(int a,int b)=>((long)Math.Min(a,b)<<32)|(uint)Math.Max(a,b);
+ var barrier=new System.Collections.Generic.HashSet<long>();
+ for(int i=0;i<curveVertices.Count;i++){int a=curveVertices[i],b=curveVertices[(i+1)%curveVertices.Count];if(a!=b)barrier.Add(EdgeKey(a,b));}
+ var indices=curveMesh.TriangleIndices;int count=indices.Count/3;
+ var edges=new System.Collections.Generic.Dictionary<long,System.Collections.Generic.List<int>>();
+ for(int t=0;t<count;t++)for(int k=0;k<3;k++){long e=EdgeKey(indices[3*t+k],indices[3*t+(k+1)%3]);if(!edges.TryGetValue(e,out var list)){list=new System.Collections.Generic.List<int>();edges[e]=list;}list.Add(t);}
+ foreach(long e in barrier)if(!edges.ContainsKey(e))throw new InvalidOperationException("Curve boundary is not a mesh edge loop.");
+ var visited=new bool[count];System.Collections.Generic.List<int> best=null;double bestArea=double.PositiveInfinity;
+ foreach(long seedEdge in barrier)foreach(int seed in edges[seedEdge]){
+ if(visited[seed])continue;
+ var faces=new System.Collections.Generic.List<int>();var touched=new System.Collections.Generic.HashSet<long>();var queue=new System.Collections.Generic.Queue<int>();queue.Enqueue(seed);visited[seed]=true;double area=0;
+ while(queue.Count>0){int t=queue.Dequeue();faces.Add(t);int a=indices[3*t],b=indices[3*t+1],c=indices[3*t+2];area+=Vector3D.CrossProduct(curveMesh.Positions[b]-curveMesh.Positions[a],curveMesh.Positions[c]-curveMesh.Positions[a]).Length*.5;
+ for(int k=0;k<3;k++){long e=EdgeKey(indices[3*t+k],indices[3*t+(k+1)%3]);if(barrier.Contains(e)){touched.Add(e);continue;}foreach(int next in edges[e])if(!visited[next]){visited[next]=true;queue.Enqueue(next);}}}
+ if(touched.Count==barrier.Count&&area<bestArea){best=faces;bestArea=area;}
+ }
+ if(best==null)throw new InvalidOperationException("No complete patch bounded by the curve was found.");
+ var patch=new MeshGeometry3D();var remap=new System.Collections.Generic.Dictionary<int,int>();
+ foreach(int t in best)for(int k=0;k<3;k++){int id=indices[3*t+k];if(!remap.TryGetValue(id,out int local)){local=patch.Positions.Count;remap[id]=local;patch.Positions.Add(curveMesh.Positions[id]);}patch.TriangleIndices.Add(local);}
+ patch.Freeze();return (patch,remap);
+ }
  void RefreshCurveVisual(){
  if(curveToggleButton!=null)curveToggleButton.Content=curveClosed?"Open Curve":"Close Curve";
  for(int i=0;i<4;i++){if(curveVisuals[i]!=null&&ports[i]!=null)ports[i].Children.Remove(curveVisuals[i]);curveVisuals[i]=null;}
