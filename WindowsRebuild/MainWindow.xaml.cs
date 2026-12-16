@@ -125,7 +125,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  void Move(double x,double y,bool rotate){if(port.Camera is not ProjectionCamera c)return;var forward=c.LookDirection;double distance=forward.Length;if(distance<1e-9)return;forward.Normalize();var right=Vector3D.CrossProduct(forward,c.UpDirection);right.Normalize();var up=Vector3D.CrossProduct(right,forward);if(rotate&&i==0){var target=c.Position+c.LookDirection;var q=new Quaternion(up,-x*.35)*new Quaternion(right,-y*.35);var m=Matrix3D.Identity;m.Rotate(q);c.LookDirection=m.Transform(c.LookDirection);c.UpDirection=m.Transform(c.UpDirection);c.Position=target-c.LookDirection;}else{double scale=(c is OrthographicCamera oc?oc.Width:2*distance*Math.Tan(Math.PI/8))/Math.Max(1,port.ActualWidth);c.Position+=(-right*x+up*y)*scale;}}
  panel.PreviewMouseWheel+=(o,e)=>{Zoom(Math.Pow(1.15,-e.Delta/120.0));e.Handled=true;};
  navigationSurface.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent,new System.Windows.Input.MouseButtonEventHandler((o,e)=>{SyncGesture();if(!cleaning||activeMesh==null)return;dragging=false;selectStart=selectEnd=null;if(!repairMode&&cleanTool=="Polygon"){stroke.Add(e.GetPosition(port));if(e.ClickCount==2){SelectClean(i,stroke);stroke.Clear();}Guide(e.GetPosition(port));e.Handled=true;return;}stroke.Clear();stroke.Add(e.GetPosition(port));selecting=true;navigationSurface.CaptureMouse();Guide(e.GetPosition(port));e.Handled=true;}),true); navigationSurface.AddHandler(UIElement.PreviewMouseLeftButtonUpEvent,new System.Windows.Input.MouseButtonEventHandler((o,e)=>{SyncGesture();if(cleaning&&!repairMode&&cleanTool=="Polygon"){e.Handled=true;return;}if(!selecting)return;selecting=false;stroke.Add(e.GetPosition(port));navigationSurface.ReleaseMouseCapture();if(repairMode)PreviewRepair(i,stroke);else SelectClean(i,stroke);if(cleanTool=="Select"){selectStart=stroke[0];selectEnd=stroke[stroke.Count-1];}stroke.Clear();Guide(e.GetPosition(port));e.Handled=true;}),true); Point? objectPickStart=null;bool curveDrag=false;
- navigationSurface.MouseDown+=(o,e)=>{if(e.StylusDevice!=null)return;if(curvePicking&&!cleaning&&curveEditMode==3&&e.ChangedButton==System.Windows.Input.MouseButton.Left){if(curveMoveIndex<0)PickCurveVertex(i,e.GetPosition(port));curveDrag=curveMoveIndex>=0;if(curveDrag)navigationSurface.CaptureMouse();e.Handled=true;return;}if(e.ChangedButton==System.Windows.Input.MouseButton.Middle||e.ChangedButton==System.Windows.Input.MouseButton.Right||e.ChangedButton==System.Windows.Input.MouseButton.Left){last=e.GetPosition(port);objectPickStart=!cleaning&&e.ChangedButton==System.Windows.Input.MouseButton.Left?last:(Point?)null;dragging=true;orbit=i==0&&e.ChangedButton!=System.Windows.Input.MouseButton.Middle;navigationSurface.CaptureMouse();}};
+ navigationSurface.MouseDown+=(o,e)=>{if(e.StylusDevice!=null)return;if(curvePicking&&!cleaning&&curveEditMode==3&&e.ChangedButton==System.Windows.Input.MouseButton.Left){curveMoveIndex=-1;PickCurveVertex(i,e.GetPosition(port));curveDrag=false;e.Handled=true;return;}if(e.ChangedButton==System.Windows.Input.MouseButton.Middle||e.ChangedButton==System.Windows.Input.MouseButton.Right||e.ChangedButton==System.Windows.Input.MouseButton.Left){last=e.GetPosition(port);objectPickStart=!cleaning&&e.ChangedButton==System.Windows.Input.MouseButton.Left?last:(Point?)null;dragging=true;orbit=i==0&&e.ChangedButton!=System.Windows.Input.MouseButton.Middle;navigationSurface.CaptureMouse();}};
  navigationSurface.AddHandler(UIElement.MouseMoveEvent,new System.Windows.Input.MouseEventHandler((o,e)=>{SyncGesture();var pointer=e.GetPosition(port);long now=Environment.TickCount64;if(now-lastGuideTick<16)return;lastGuideTick=now;if(curveDrag){Guide(pointer);e.Handled=true;return;}if(selecting){if((pointer-stroke[stroke.Count-1]).LengthSquared>=16){stroke.Add(pointer);Guide(pointer);if(!repairMode&&cleanTool=="Brush"&&!selectingClean)SelectClean(i,stroke);}e.Handled=true;return;}if(!dragging){Guide(pointer);return;}var p=e.GetPosition(port);Move(p.X-last.X,p.Y-last.Y,orbit);last=p;}),true);
  navigationSurface.MouseUp+=(o,e)=>{var p=e.GetPosition(port);if(curveDrag&&e.ChangedButton==System.Windows.Input.MouseButton.Left){curveDrag=false;navigationSurface.ReleaseMouseCapture();if(CurveHit(i,p)!=null)PickCurveVertex(i,p);else curveMoveIndex=-1;Guide(p);e.Handled=true;return;}bool pick=!cleaning&&e.ChangedButton==System.Windows.Input.MouseButton.Left&&objectPickStart.HasValue&&(p-objectPickStart.Value).Length<=3;objectPickStart=null;dragging=false;navigationSurface.ReleaseMouseCapture();if(pick)PickSurface(i,p);};navigationSurface.LostMouseCapture+=(o,e)=>{curveDrag=false;dragging=false;if(selecting){selecting=false;stroke.Clear();overlay.Children.Clear();}};navigationSurface.MouseLeave+=(o,e)=>{navigationSurface.ClearValue(FrameworkElement.CursorProperty);if(curvePicking)overlay.Children.Clear();if(!selecting&&!(cleanTool=="Select"&&selectStart.HasValue))overlay.Children.Clear();};
  panel.IsManipulationEnabled=true;
@@ -221,6 +221,8 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var curveUndo=new Button{Content="Undo Curve"};var curveRedo=new Button{Content="Redo Curve"};curvePanel.Children.Add(curveUndo);curvePanel.Children.Add(curveRedo);curveUndo.Click+=(o,e)=>RestoreCurveHistory(curveUndoHistory,curveRedoHistory);curveRedo.Click+=(o,e)=>RestoreCurveHistory(curveRedoHistory,curveUndoHistory);
  var showPoints=new CheckBox{Content="Show control points",IsChecked=true};curvePanel.Children.Add(showPoints);showPoints.Checked+=(o,e)=>{curveShowPoints=true;RefreshCurveVisual();};showPoints.Unchecked+=(o,e)=>{curveShowPoints=false;RefreshCurveVisual();};
  var editMode=new ComboBox{ItemsSource=new[]{"Draw","Insert Point","Delete Point","Move Point"},SelectedIndex=0};curvePanel.Children.Add(editMode);editMode.SelectionChanged+=(o,e)=>{curveEditMode=editMode.SelectedIndex;curveMoveIndex=-1;};
+ var axisPanel=new StackPanel();curvePanel.Children.Add(axisPanel);
+ for(int axis=0;axis<3;axis++){int captured=axis;var row=new StackPanel{Orientation=Orientation.Horizontal};var value=new TextBox{Text="0",Width=65};var apply=new Button{Content=new[]{"X","Y","Z"}[axis]+" →",Foreground=new[]{Brushes.Red,Brushes.Green,Brushes.Blue}[axis]};row.Children.Add(apply);row.Children.Add(value);row.Children.Add(new TextBlock{Text=" mm"});axisPanel.Children.Add(row);apply.Click+=(o,e)=>{if(double.TryParse(value.Text,out double mm))MoveCurveAxis(captured,mm);else Status.Text="Enter a valid distance";};}
  curvePanel.Children.Add(new TextBlock{Text="Smooth Curve (0–100%)"});
  var curveStrength=new Slider{Minimum=0,Maximum=100,Value=0,TickFrequency=1,IsSnapToTickEnabled=true};curvePanel.Children.Add(curveStrength);
  curvePanel.Children.Add(new TextBlock{Text="Control points remain fixed"});
@@ -419,6 +421,21 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var material=new DiffuseMaterial(scanBrush);var model=new GeometryModel3D(state.Item1,material){BackMaterial=material};if(model.CanFreeze)model.Freeze();
  var visuals=new ModelVisual3D[4];for(int i=0;i<4;i++){visuals[i]=new ModelVisual3D{Content=SolidDisplay(row)??model,Transform=scanVisuals[i].Transform};ports[i].Children.Add(visuals[i]);}otherLayerVisuals.Add(row,visuals);
  }}
+ readonly System.Collections.Generic.Dictionary<int,Vector3D> curveOffsets=new();
+ Point3D CurvePosition(int id)=>curveMesh.Positions[id]+(curveOffsets.TryGetValue(id,out var d)?d:new Vector3D());
+ Point3D CurveDisplayPosition(System.Collections.Generic.List<int> path,int index){
+ int id=path[index];if(curveControls.Contains(id))return CurvePosition(id);
+ int left=index,right=index;while(left>0&&!curveControls.Contains(path[left]))left--;while(right<path.Count-1&&!curveControls.Contains(path[right]))right++;
+ var a=curveOffsets.TryGetValue(path[left],out var da)?da:new Vector3D();var b=curveOffsets.TryGetValue(path[right],out var db)?db:new Vector3D();
+ double f=right==left?0:(double)(index-left)/(right-left);return curveMesh.Positions[id]+(1-f)*a+f*b;
+ }
+ void MoveCurveAxis(int axis,double mm){
+ if(curveMoveIndex<0||curveMoveIndex>=curveControls.Count){Status.Text="Select a control point first";return;}
+ if(double.IsNaN(mm)||double.IsInfinity(mm))return;
+ RecordCurve(CaptureCurve());int id=curveControls[curveMoveIndex];curveOffsets.TryGetValue(id,out var old);
+ curveOffsets[id]=old+(axis==0?new Vector3D(mm,0,0):axis==1?new Vector3D(0,mm,0):new Vector3D(0,0,mm));
+ curvePreview=null;RefreshCurveVisual();Status.Text="Control moved in mesh coordinates";
+ }
  Button curveToggleButton;
  bool curvePicking,curveClosed;
  MeshGeometry3D curveMesh;
@@ -431,11 +448,11 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  if(curveMesh==null||curveVertices.Count==0||scanVisuals[0]==null)return;
  var mesh=new MeshGeometry3D();double radius=Math.Max(.08,Math.Max(curveMesh.Bounds.SizeX,Math.Max(curveMesh.Bounds.SizeY,curveMesh.Bounds.SizeZ))*.00065);
  void Tube(Point3D a,Point3D b){var d=b-a;if(d.LengthSquared<1e-16)return;d.Normalize();var u=Vector3D.CrossProduct(d,Math.Abs(d.Z)<.9?new Vector3D(0,0,1):new Vector3D(0,1,0));u.Normalize();var v=Vector3D.CrossProduct(d,u);int start=mesh.Positions.Count;for(int j=0;j<8;j++){double angle=j*Math.PI/4;var offset=radius*(Math.Cos(angle)*u+Math.Sin(angle)*v);mesh.Positions.Add(a+offset);mesh.Positions.Add(b+offset);}for(int j=0;j<8;j++){int x=start+2*j,y=start+2*((j+1)%8);foreach(int k in new[]{x,y,x+1,y,y+1,x+1})mesh.TriangleIndices.Add(k);}}
- var displayedCurve=curvePreview??curveVertices;double phase=0,dash=radius*8,period=dash*1.7;for(int j=1;j<displayedCurve.Count;j++){var a=curveMesh.Positions[displayedCurve[j-1]];var delta=curveMesh.Positions[displayedCurve[j]]-a;double length=delta.Length;if(length<1e-12)continue;double x=0;while(x<length-1e-12){double step=Math.Min(length-x,(phase<dash?dash:period)-phase);if(step<1e-12){phase=phase<dash?dash:0;continue;}if(phase<dash)Tube(a+delta*(x/length),a+delta*((x+step)/length));x+=step;phase=(phase+step)%period;}}
- var mat=new EmissiveMaterial(Brushes.LimeGreen);var model=new Model3DGroup();model.Children.Add(new GeometryModel3D(mesh,mat){BackMaterial=mat});var markers=new MeshGeometry3D();foreach(int id in curveControls){var p=curveMesh.Positions[id];double q=radius*3;int n=markers.Positions.Count;foreach(var d in new[]{new Vector3D(q,0,0),new Vector3D(-q,0,0),new Vector3D(0,q,0),new Vector3D(0,-q,0),new Vector3D(0,0,q),new Vector3D(0,0,-q)})markers.Positions.Add(p+d);foreach(int k in new[]{0,2,4,2,1,4,1,3,4,3,0,4,2,0,5,1,2,5,3,1,5,0,3,5})markers.TriangleIndices.Add(n+k);}var markerMat=new DiffuseMaterial(Brushes.Black);if(curveShowPoints)model.Children.Add(new GeometryModel3D(markers,markerMat){BackMaterial=markerMat});model.Freeze();for(int i=0;i<4;i++){if(ports[i]==null||scanVisuals[i]==null)continue;curveVisuals[i]=new ModelVisual3D{Content=model,Transform=scanVisuals[i].Transform};ports[i].Children.Add(curveVisuals[i]);}
+ var displayedCurve=curvePreview??curveVertices;double phase=0,dash=radius*8,period=dash*1.7;for(int j=1;j<displayedCurve.Count;j++){var a=CurveDisplayPosition(displayedCurve,j-1);var delta=CurveDisplayPosition(displayedCurve,j)-a;double length=delta.Length;if(length<1e-12)continue;double x=0;while(x<length-1e-12){double step=Math.Min(length-x,(phase<dash?dash:period)-phase);if(step<1e-12){phase=phase<dash?dash:0;continue;}if(phase<dash)Tube(a+delta*(x/length),a+delta*((x+step)/length));x+=step;phase=(phase+step)%period;}}
+ var mat=new EmissiveMaterial(Brushes.LimeGreen);var model=new Model3DGroup();model.Children.Add(new GeometryModel3D(mesh,mat){BackMaterial=mat});var markers=new MeshGeometry3D();foreach(int id in curveControls){var p=CurvePosition(id);double q=radius*3;int n=markers.Positions.Count;foreach(var d in new[]{new Vector3D(q,0,0),new Vector3D(-q,0,0),new Vector3D(0,q,0),new Vector3D(0,-q,0),new Vector3D(0,0,q),new Vector3D(0,0,-q)})markers.Positions.Add(p+d);foreach(int k in new[]{0,2,4,2,1,4,1,3,4,3,0,4,2,0,5,1,2,5,3,1,5,0,3,5})markers.TriangleIndices.Add(n+k);}var markerMat=new DiffuseMaterial(Brushes.Black);if(curveShowPoints)model.Children.Add(new GeometryModel3D(markers,markerMat){BackMaterial=markerMat});model.Freeze();for(int i=0;i<4;i++){if(ports[i]==null||scanVisuals[i]==null)continue;curveVisuals[i]=new ModelVisual3D{Content=model,Transform=scanVisuals[i].Transform};ports[i].Children.Add(curveVisuals[i]);}
  }
  readonly System.Collections.Generic.List<int> curveStops=new();
- void ResetSurfaceCurve(){guideRoutes.Clear();guidePaths=null;curveUndoHistory.Clear();curveRedoHistory.Clear();curvePreview=null;curveSmoothStrength=0;curveControls.Clear();curveMoveIndex=-1;curveStops.Clear();curveVertices.Clear();curveMesh=null;curveSourceMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
+ void ResetSurfaceCurve(){curveOffsets.Clear();guideRoutes.Clear();guidePaths=null;curveUndoHistory.Clear();curveRedoHistory.Clear();curvePreview=null;curveSmoothStrength=0;curveControls.Clear();curveMoveIndex=-1;curveStops.Clear();curveVertices.Clear();curveMesh=null;curveSourceMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
  readonly System.Collections.Generic.List<int> curveControls=new();
  MeshGeometry3D curveSourceMesh;
  sealed class SavedCurveLayer{
@@ -468,16 +485,17 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  sealed class CurveState{
  internal MeshGeometry3D Mesh;
  internal int[] Controls,Vertices;
+ internal System.Collections.Generic.Dictionary<int,Vector3D> Offsets;
  internal bool Closed;
  internal double Strength;
  }
  readonly System.Collections.Generic.Stack<CurveState> curveUndoHistory=new(),curveRedoHistory=new();
- CurveState CaptureCurve(MeshGeometry3D mesh=null)=>new CurveState{Mesh=mesh??curveMesh,Controls=curveControls.ToArray(),Vertices=curveVertices.ToArray(),Closed=curveClosed,Strength=curveSmoothStrength};
+ CurveState CaptureCurve(MeshGeometry3D mesh=null)=>new CurveState{Mesh=mesh??curveMesh,Controls=curveControls.ToArray(),Vertices=curveVertices.ToArray(),Closed=curveClosed,Strength=curveSmoothStrength,Offsets=new System.Collections.Generic.Dictionary<int,Vector3D>(curveOffsets)};
  void RecordCurve(CurveState state){curveUndoHistory.Push(state);curveRedoHistory.Clear();}
  void RestoreCurveHistory(System.Collections.Generic.Stack<CurveState> from,System.Collections.Generic.Stack<CurveState> to){
  if(from.Count==0)return;
  var state=from.Pop();to.Push(CaptureCurve());curveMesh=state.Mesh;curvePaths=curveMesh==null?null:new MeshSurfacePaths(curveMesh);
- curveControls.Clear();curveControls.AddRange(state.Controls);curveVertices.Clear();curveVertices.AddRange(state.Vertices);curveClosed=state.Closed;curveSmoothStrength=state.Strength;curvePreview=null;curveMoveIndex=-1;RefreshCurveVisual();Status.Text="Curve history restored";
+ curveOffsets.Clear();foreach(var pair in state.Offsets)curveOffsets[pair.Key]=pair.Value;curveControls.Clear();curveControls.AddRange(state.Controls);curveVertices.Clear();curveVertices.AddRange(state.Vertices);curveClosed=state.Closed;curveSmoothStrength=state.Strength;curvePreview=null;curveMoveIndex=-1;RefreshCurveVisual();Status.Text="Curve history restored";
  }
  double curveSmoothStrength;
  System.Collections.Generic.List<int> curvePreview;
@@ -501,7 +519,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  void EditCurveVertex(int v){
  var next=new System.Collections.Generic.List<int>(curveControls);int index=next.IndexOf(v);
  if(curveEditMode==2){if(index<0)throw new InvalidOperationException("Click an existing control point.");next.RemoveAt(index);}
- else if(curveEditMode==3){if(curveMoveIndex<0){if(index<0)throw new InvalidOperationException("Click an existing control point.");curveMoveIndex=index;Status.Text="Click new surface position";return;}next[curveMoveIndex]=v;curveMoveIndex=-1;}
+ else if(curveEditMode==3){if(curveMoveIndex<0){if(index<0)throw new InvalidOperationException("Click an existing control point.");curveMoveIndex=index;Status.Text="Enter signed millimeters in X, Y or Z";return;}next[curveMoveIndex]=v;curveMoveIndex=-1;}
  else if(curveEditMode==1){if(index>=0)return;int at=curveVertices.IndexOf(v);if(at<0)throw new InvalidOperationException("Click a vertex on the curve.");int insert=next.Count;for(int k=1;k<next.Count;k++)if(curveVertices.IndexOf(next[k])>at){insert=k;break;}next.Insert(insert,v);}
  RebuildCurve(next,curveClosed);Status.Text="Curve control points: "+curveControls.Count;
  }
