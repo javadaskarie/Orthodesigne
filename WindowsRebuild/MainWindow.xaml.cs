@@ -217,7 +217,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  }catch(Exception ex){Status.Text="Make Solid failed: "+ex.Message;}};
  var curvePanel=new StackPanel();var curveTab=new TabItem{Header="Curve on Surface",Content=curvePanel,Visibility=Visibility.Collapsed};tabs.Items.Add(curveTab);
  var curveButton=new Button{Content="Curve on\nSurface",FontSize=7.65,Width=37.4,Height=37.4,Padding=new Thickness(0)};Raised(curveButton);left.Children.Insert(4,curveButton);curveButton.Click+=(o,e)=>ShowTool(curveTab);
- var curveUndo=new Button{Content="Undo last point"};curvePanel.Children.Add(curveUndo);curveUndo.Click+=(o,e)=>{if(curveControls.Count==0)return;try{var next=new System.Collections.Generic.List<int>(curveControls);next.RemoveAt(next.Count-1);RebuildCurve(next,curveClosed&&next.Count>=3);}catch(Exception ex){Status.Text=ex.Message;}};
+ var curveUndo=new Button{Content="Undo Curve"};var curveRedo=new Button{Content="Redo Curve"};curvePanel.Children.Add(curveUndo);curvePanel.Children.Add(curveRedo);curveUndo.Click+=(o,e)=>RestoreCurveHistory(curveUndoHistory,curveRedoHistory);curveRedo.Click+=(o,e)=>RestoreCurveHistory(curveRedoHistory,curveUndoHistory);
  var showPoints=new CheckBox{Content="Show control points",IsChecked=true};curvePanel.Children.Add(showPoints);showPoints.Checked+=(o,e)=>{curveShowPoints=true;RefreshCurveVisual();};showPoints.Unchecked+=(o,e)=>{curveShowPoints=false;RefreshCurveVisual();};
  var editMode=new ComboBox{ItemsSource=new[]{"Draw","Insert Point","Delete Point","Move Point"},SelectedIndex=0};curvePanel.Children.Add(editMode);editMode.SelectionChanged+=(o,e)=>{curveEditMode=editMode.SelectedIndex;curveMoveIndex=-1;};
  curvePanel.Children.Add(new TextBlock{Text="Smooth Curve (0–100%)"});
@@ -226,9 +226,9 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var smoothPreview=new Button{Content="Preview Smooth"};var smoothApply=new Button{Content="Apply Smooth"};var smoothCancel=new Button{Content="Cancel Preview"};
  curvePanel.Children.Add(smoothPreview);curvePanel.Children.Add(smoothApply);curvePanel.Children.Add(smoothCancel);
  smoothPreview.Click+=(o,e)=>{try{if(curveControls.Count<2)throw new InvalidOperationException("Draw a curve first.");curvePreview=CalculateCurve(curveControls,curveClosed,curveStrength.Value/100);RefreshCurveVisual();Status.Text="Smooth preview";}catch(Exception ex){Status.Text=ex.Message;}};
- smoothApply.Click+=(o,e)=>{try{if(curveControls.Count<2)throw new InvalidOperationException("Draw a curve first.");var candidate=CalculateCurve(curveControls,curveClosed,curveStrength.Value/100);curveSmoothStrength=curveStrength.Value/100;curvePreview=null;curveVertices.Clear();curveVertices.AddRange(candidate);RefreshCurveVisual();Status.Text="Smooth curve applied";}catch(Exception ex){Status.Text=ex.Message;}};
+ smoothApply.Click+=(o,e)=>{try{if(curveControls.Count<2)throw new InvalidOperationException("Draw a curve first.");var candidate=CalculateCurve(curveControls,curveClosed,curveStrength.Value/100);RecordCurve(CaptureCurve());curveSmoothStrength=curveStrength.Value/100;curvePreview=null;curveVertices.Clear();curveVertices.AddRange(candidate);RefreshCurveVisual();Status.Text="Smooth curve applied";}catch(Exception ex){Status.Text=ex.Message;}};
  smoothCancel.Click+=(o,e)=>{curvePreview=null;curveStrength.Value=curveSmoothStrength*100;RefreshCurveVisual();};
- var curveClose=new Button{Content="Close Curve"};var curveReset=new Button{Content="Reset"};curvePanel.Children.Add(curveClose);curvePanel.Children.Add(curveReset);
+ var curveClose=new Button{Content="Close Curve"};var curveReset=new Button{Content="Reset"};curvePanel.Children.Add(curveClose);var curveOpen=new Button{Content="Open Curve"};curvePanel.Children.Add(curveOpen);curveOpen.Click+=(o,e)=>{try{if(curveClosed)RebuildCurve(new System.Collections.Generic.List<int>(curveControls),false);}catch(Exception ex){Status.Text=ex.Message;}};curvePanel.Children.Add(curveReset);
  curveReset.Click+=(o,e)=>ResetSurfaceCurve();curveClose.Click+=(o,e)=>{try{if(curveVertices.Count<3)throw new InvalidOperationException("Add at least three points");CloseSurfaceCurve();Status.Text="Closed surface curve";}catch(Exception ex){Status.Text=ex.Message;}};
  tabs.SelectionChanged+=(o,e)=>{if(e.Source!=tabs)return;curvePicking=tabs.SelectedItem==curveTab;curveTab.Visibility=curvePicking?Visibility.Visible:Visibility.Collapsed;};
  var tools=new ComboBox();foreach(var name in new[]{"Select","Brush","Line Cut","Circle","Ellipse","Diamond","Polygon","Lasso"})tools.Items.Add(name);tools.SelectedIndex=0;panel.Children.Add(tools);
@@ -409,9 +409,23 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var mat=new EmissiveMaterial(Brushes.Orange);var model=new Model3DGroup();model.Children.Add(new GeometryModel3D(mesh,mat){BackMaterial=mat});var markers=new MeshGeometry3D();foreach(int id in curveControls){var p=curveMesh.Positions[id];double q=radius*3;int n=markers.Positions.Count;foreach(var d in new[]{new Vector3D(q,0,0),new Vector3D(-q,0,0),new Vector3D(0,q,0),new Vector3D(0,-q,0),new Vector3D(0,0,q),new Vector3D(0,0,-q)})markers.Positions.Add(p+d);foreach(int k in new[]{0,2,4,2,1,4,1,3,4,3,0,4,2,0,5,1,2,5,3,1,5,0,3,5})markers.TriangleIndices.Add(n+k);}var markerMat=new EmissiveMaterial(Brushes.Cyan);if(curveShowPoints)model.Children.Add(new GeometryModel3D(markers,markerMat){BackMaterial=markerMat});model.Freeze();for(int i=0;i<4;i++){if(ports[i]==null||scanVisuals[i]==null)continue;curveVisuals[i]=new ModelVisual3D{Content=model,Transform=scanVisuals[i].Transform};ports[i].Children.Add(curveVisuals[i]);}
  }
  readonly System.Collections.Generic.List<int> curveStops=new();
- void ResetSurfaceCurve(){curvePreview=null;curveSmoothStrength=0;curveControls.Clear();curveMoveIndex=-1;curveStops.Clear();curveVertices.Clear();curveMesh=null;curveSourceMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
+ void ResetSurfaceCurve(){curveUndoHistory.Clear();curveRedoHistory.Clear();curvePreview=null;curveSmoothStrength=0;curveControls.Clear();curveMoveIndex=-1;curveStops.Clear();curveVertices.Clear();curveMesh=null;curveSourceMesh=null;curvePaths=null;curveClosed=false;RefreshCurveVisual();Status.Text="Curve reset";}
  readonly System.Collections.Generic.List<int> curveControls=new();
  MeshGeometry3D curveSourceMesh;
+ sealed class CurveState{
+ internal MeshGeometry3D Mesh;
+ internal int[] Controls,Vertices;
+ internal bool Closed;
+ internal double Strength;
+ }
+ readonly System.Collections.Generic.Stack<CurveState> curveUndoHistory=new(),curveRedoHistory=new();
+ CurveState CaptureCurve(MeshGeometry3D mesh=null)=>new CurveState{Mesh=mesh??curveMesh,Controls=curveControls.ToArray(),Vertices=curveVertices.ToArray(),Closed=curveClosed,Strength=curveSmoothStrength};
+ void RecordCurve(CurveState state){curveUndoHistory.Push(state);curveRedoHistory.Clear();}
+ void RestoreCurveHistory(System.Collections.Generic.Stack<CurveState> from,System.Collections.Generic.Stack<CurveState> to){
+ if(from.Count==0)return;
+ var state=from.Pop();to.Push(CaptureCurve());curveMesh=state.Mesh;curvePaths=curveMesh==null?null:new MeshSurfacePaths(curveMesh);
+ curveControls.Clear();curveControls.AddRange(state.Controls);curveVertices.Clear();curveVertices.AddRange(state.Vertices);curveClosed=state.Closed;curveSmoothStrength=state.Strength;curvePreview=null;curveMoveIndex=-1;RefreshCurveVisual();Status.Text="Curve history restored";
+ }
  double curveSmoothStrength;
  System.Collections.Generic.List<int> curvePreview;
  bool curveShowPoints=true;
@@ -426,7 +440,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  return candidate;
  }
  void RebuildCurve(System.Collections.Generic.List<int> controls,bool closed){
- var candidate=CalculateCurve(controls,closed,curveSmoothStrength);curvePreview=null;
+ var candidate=CalculateCurve(controls,closed,curveSmoothStrength);RecordCurve(CaptureCurve());curvePreview=null;
  curveControls.Clear();curveControls.AddRange(controls);curveVertices.Clear();curveVertices.AddRange(candidate);curveClosed=closed;RefreshCurveVisual();
  }
  void CloseSurfaceCurve(){RebuildCurve(new System.Collections.Generic.List<int>(curveControls),true);}
@@ -481,7 +495,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var oldMesh=curveMesh;var oldPaths=curvePaths;var refinedMesh=curveMesh.Clone();int idNew=InsertCurveFacePoint(refinedMesh,location);
  if(curveControls.Contains(idNew))return;
  var next=new System.Collections.Generic.List<int>(curveControls);int insert=next.Count;for(int k=1;k<next.Count;k++)if(curveVertices.IndexOf(next[k])>=edge){insert=k;break;}next.Insert(insert,idNew);
- curveMesh=refinedMesh;curvePaths=new MeshSurfacePaths(refinedMesh);try{RebuildCurve(next,curveClosed);}catch{curveMesh=oldMesh;curvePaths=oldPaths;throw;}return;
+ curveMesh=refinedMesh;curvePaths=new MeshSurfacePaths(refinedMesh);try{RebuildCurve(next,curveClosed);curveUndoHistory.Peek().Mesh=oldMesh;}catch{curveMesh=oldMesh;curvePaths=oldPaths;throw;}return;
  }
  // For drawing and the destination of a move, refine a private mesh copy.
  // Existing control selection and insertion retain their edge-path semantics.
@@ -490,7 +504,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var refined=curveMesh.Clone();
  int index=InsertCurveFacePoint(refined,exact);
  if(index>=0){curveMesh=refined;curvePaths=new MeshSurfacePaths(refined);v=index;}
- try{if(curveEditMode==3)EditCurveVertex(v);else AppendSurfaceVertex(v);}
+ try{if(curveEditMode==3)EditCurveVertex(v);else AppendSurfaceVertex(v);curveUndoHistory.Peek().Mesh=previousMesh;}
  catch{curveMesh=previousMesh;curvePaths=previousPaths;throw;}
  Status.Text="Surface curve: "+curveControls.Count+" control points";return;
  }
