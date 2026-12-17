@@ -144,7 +144,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  }
  }
  Vector3D ViewUp(int i)=>i==1?new Vector3D(0,directions[i].Z>0?1:-1,0):new Vector3D(0,0,1);
- void SetView(int i,string name){directions[i]=name switch{"Top"=>new Vector3D(0,0,1),"Bottom"=>new Vector3D(0,0,-1),"Front"=>new Vector3D(0,-1,0),"Back"=>new Vector3D(0,1,0),"Medial"=>new Vector3D(-1,0,0),_=>new Vector3D(1,0,0)};if((name=="Lateral"||name=="Medial")&&anatomicalLateralSign!=0)directions[i]*=anatomicalLateralSign;viewLabels[i].Text=name;if(ports[i].Camera is OrthographicCamera camera){double distance=Math.Max(1,(camera.Position-scanCenter).Length);var dir=directions[i];dir.Normalize();camera.Position=scanCenter+dir*distance;camera.LookDirection=scanCenter-camera.Position;camera.UpDirection=ViewUp(i);}}
+ void SetView(int i,string name){directions[i]=name switch{"Top"=>new Vector3D(0,0,1),"Bottom"=>new Vector3D(0,0,-1),"Front"=>new Vector3D(0,-1,0),"Back"=>new Vector3D(0,1,0),"Medial"=>new Vector3D(-1,0,0),_=>new Vector3D(1,0,0)};if((name=="Lateral"||name=="Medial")&&anatomicalLateralSign!=0)directions[i]*=anatomicalLateralSign;viewLabels[i].Text=name;if(ports[i].Camera is OrthographicCamera camera){var target=upperLimbCandidate?camera.Position+camera.LookDirection:scanCenter;double distance=Math.Max(1,(camera.Position-target).Length);var dir=directions[i];dir.Normalize();camera.Position=target+dir*distance;camera.LookDirection=target-camera.Position;camera.UpDirection=ViewUp(i);}}
  void ResetViewDirections(){if(expandedView>=0)ToggleView(expandedView);directions[0]=new(1,-1,1);directions[1]=new(0,0,1);directions[2]=new(0,-1,0);directions[3]=new(1,0,0);string[] names={"Perspective","Top","Front","Lateral"};for(int i=0;i<4;i++)viewLabels[i].Text=names[i];}
 
  bool cleaning,repairMode;double repairSize=80;MeshGeometry3D repairCandidate,repairSource;
@@ -192,13 +192,13 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  foreach(string name in tools.Items)command[name]=()=>{ShowTool(tab);Activate(true);tools.SelectedItem=name;};
  foreach(string mode in new[]{"High Detail","Shaded","Mesh","Rendered","Point Cloud","Original Scan Color"})command[mode]=()=>ModePicker.SelectedItem=mode;
 
- command["Align Scan"]=RecenterCurrent;command["Align Head and Neck"]=()=>RecenterCurrent(true);command["Select"]=Navigate;command["Editable Surface"]=()=>{Navigate();CreateEditableSurface();};command["Select Area"]=()=>{ShowTool(tab);tools.SelectedItem="Select";};
+ command["Align Scan"]=RecenterCurrent;command["Align Head and Neck"]=()=>RecenterCurrent(true);command["Align Hand"]=()=>RecenterCurrent(false,true);command["Flip Fingers"]=()=>CorrectHandAlignment(0);command["Flip Palm"]=()=>CorrectHandAlignment(1);command["Swap Thumb Side"]=()=>CorrectHandAlignment(2);command["Select"]=Navigate;command["Editable Surface"]=()=>{Navigate();CreateEditableSurface();};command["Select Area"]=()=>{ShowTool(tab);tools.SelectedItem="Select";};
  foreach(UIElement child in root.Children)if(child is Menu menu){foreach(var item in menu.Items)if(item is MenuItem toolsMenu&&Equals(toolsMenu.Header,"Tools")){toolsMenu.Items.Clear();void Add(ItemCollection target,string name,Action action){var entry=new MenuItem{Header=name};entry.Click+=(o,e)=>action();target.Add(entry);}
  void Group(string name,Action open,Action<ItemCollection> children){var entry=new MenuItem{Header=name};Add(entry.Items,"Open tool",open);children(entry.Items);toolsMenu.Items.Add(entry);}
  Add(toolsMenu.Items,"Open Scan",command["Open Scan"]);Add(toolsMenu.Items,"Select",Navigate);
  Group("Clean Scan",command["Clean Scan"],items=>{foreach(string name in tools.Items)Add(items,name,command[name]);Add(items,"Clear Selection",DeleteClean);Add(items,"Undo",command["Undo"]);Add(items,"Redo",command["Redo"]);});
  Add(toolsMenu.Items,"Editable Surface",command["Editable Surface"]);
- Group("Alignment",RecenterCurrent,items=>{Add(items,"Align Scan",command["Align Scan"]);Add(items,"Align Head and Neck",command["Align Head and Neck"]);});
+ Group("Alignment",RecenterCurrent,items=>{Add(items,"Align Scan",command["Align Scan"]);Add(items,"Align Head and Neck",command["Align Head and Neck"]);Add(items,"Align Hand",command["Align Hand"]);Add(items,"Flip Fingers",command["Flip Fingers"]);Add(items,"Flip Palm",command["Flip Palm"]);Add(items,"Swap Thumb Side",command["Swap Thumb Side"]);});
  Group("Display",()=>{},items=>{foreach(string mode in new[]{"High Detail","Shaded","Mesh","Rendered","Point Cloud","Original Scan Color"})Add(items,mode,command[mode]);});break;}break;}
  for(int idx=0;idx<root.Children.Count;idx++)if(root.Children[idx] is TextBox old){
  var commandRow=new DockPanel{Margin=old.Margin,Background=Brushes.White};DockPanel.SetDock(commandRow,Dock.Top);
@@ -362,12 +362,18 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  PreviewKeyDown+=(s,e)=>{if(System.Windows.Input.Keyboard.Modifiers!=System.Windows.Input.ModifierKeys.Control)return;if(e.Key==System.Windows.Input.Key.Z){editHistory.Undo();e.Handled=true;}else if(e.Key==System.Windows.Input.Key.Y){editHistory.Redo();e.Handled=true;}};
  }
  void RecenterCurrent()=>RecenterCurrent(false);
- void RecenterCurrent(bool headOnly){
+ void RecenterCurrent(bool headOnly,bool handOnly=false){
  if(activeMesh==null||scanVisuals[0]==null)return;
  ClearClean();var before=(baseAlignment,orientation,upperLimbCandidate,anatomicalLateralSign,anatomicalWarning);
  var oldTransform=scanVisuals[0].Transform;
  var oldPerspective=ports[0].Camera is PerspectiveCamera previous?(PerspectiveCamera)previous.Clone():null;
- orientation=Quaternion.Identity;AutoAlign(activeMesh,headOnly);ApplyOrientation();
+ var oldCameras=new Camera[4];var oldDirections=(Vector3D[])directions.Clone();var oldLabels=new string[4];for(int i=0;i<4;i++){oldCameras[i]=(Camera)ports[i].Camera.Clone();oldLabels[i]=viewLabels[i].Text;}
+ orientation=Quaternion.Identity;AutoAlign(activeMesh,headOnly,handOnly);
+ if(handOnly&&!upperLimbCandidate){(baseAlignment,orientation,upperLimbCandidate,anatomicalLateralSign,anatomicalWarning)=before;Status.Text="Hand not confidently detected; original alignment retained";return;}
+ ApplyOrientation();
+ bool handAligned=upperLimbCandidate;
+ if(handAligned)ResetHandCameras();
+ var newCameras=new Camera[4];var newDirections=(Vector3D[])directions.Clone();var newLabels=new string[4];for(int i=0;i<4;i++){newCameras[i]=(Camera)ports[i].Camera.Clone();newLabels[i]=viewLabels[i].Text;}
  bool torsoAligned=anatomicalWarning.StartsWith("Experimental torso alignment:",StringComparison.Ordinal);
  PerspectiveCamera newPerspective=null;
  if(torsoAligned&&ports[0].Camera is PerspectiveCamera perspective){
@@ -383,10 +389,37 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  void Restore(bool redo){
  (baseAlignment,orientation,upperLimbCandidate,anatomicalLateralSign,anatomicalWarning)=redo?after:before;
  foreach(var v in scanVisuals)if(v!=null)v.Transform=redo?newTransform:oldTransform;
- if(torsoAligned&&oldPerspective!=null&&newPerspective!=null)ports[0].Camera=(PerspectiveCamera)(redo?newPerspective:oldPerspective).Clone();
- SetView(3,"Lateral");UpdateGrids();
+ foreach(var pair in otherLayerVisuals)foreach(var v in pair.Value)v.Transform=redo?newTransform:oldTransform;
+ if(handAligned){for(int i=0;i<4;i++){ports[i].Camera=(Camera)(redo?newCameras[i]:oldCameras[i]).Clone();directions[i]=(redo?newDirections:oldDirections)[i];viewLabels[i].Text=(redo?newLabels:oldLabels)[i];}}
+ else{if(torsoAligned&&oldPerspective!=null&&newPerspective!=null)ports[0].Camera=(PerspectiveCamera)(redo?newPerspective:oldPerspective).Clone();SetView(3,"Lateral");}
+ UpdateGrids();if(redo&&handAligned)Status.Text=anatomicalWarning;
  }
  Restore(true);editHistory.Record(()=>Restore(false),()=>Restore(true));
+ }
+
+ // Hand camera convention: origin is centered in XY; wrist/base at Z=0.
+ void ResetHandCameras(){
+ var b=Rect3D.Empty;var t=scanVisuals[0].Transform;foreach(var p in activeMesh.Positions)b.Union(t.Transform(p));
+ var target=new Point3D(0,0,b.Z+b.SizeZ/2);
+ double span=Math.Max(1,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ)));
+ directions[0]=new Vector3D(.75*anatomicalLateralSign,-1,.45);
+ directions[1]=new Vector3D(0,0,1);directions[2]=new Vector3D(0,-1,0);directions[3]=new Vector3D(anatomicalLateralSign==0?1:anatomicalLateralSign,0,0);
+ string[] labels={"Perspective","Top","Front","Lateral"};
+ for(int i=0;i<4;i++){viewLabels[i].Text=labels[i];var dir=directions[i];dir.Normalize();var up=ViewUp(i);var position=target+dir*(span*3);
+ if(i==0)ports[i].Camera=new PerspectiveCamera(position,target-position,up,45);
+ else{double aspect=Math.Max(.05,ports[i].ActualWidth/Math.Max(1,ports[i].ActualHeight));ports[i].Camera=new OrthographicCamera(position,target-position,up,span*1.25*Math.Max(1,aspect));}
+ }
+ }
+ void CorrectHandAlignment(int mode){
+ if(!upperLimbCandidate||activeMesh==null){Status.Text="Use Align Hand first";return;}
+ var oldBase=baseAlignment;var oldSide=anatomicalLateralSign;var oldOrientation=orientation;
+ var next=baseAlignment;next.Rotate(orientation);
+ if(mode==0)next.Rotate(new Quaternion(new Vector3D(0,1,0),180));
+ if(mode==1)next.Rotate(new Quaternion(new Vector3D(0,0,1),180));
+ int newSide=oldSide==0?1:-oldSide;
+ void Set(Matrix3D matrix,Quaternion rotation,int side){baseAlignment=matrix;orientation=rotation;anatomicalLateralSign=side;ApplyOrientation();ResetHandCameras();UpdateGrids();Status.Text="Hand alignment corrected; verify palm and thumb";}
+ Set(next,Quaternion.Identity,newSide);
+ editHistory.Record(()=>Set(oldBase,oldOrientation,oldSide),()=>Set(next,Quaternion.Identity,newSide));
  }
  void Exit(object s,RoutedEventArgs e)=>Close();
  int cleanLayerNumber,repairLayerNumber;bool syncingLayers;
@@ -827,9 +860,10 @@ bool TryHandAlignment(MeshGeometry3D mesh, Vector3D up, Vector3D side, Vector3D 
  upperLimbCandidate=true;
  anatomicalLateralSign=radial>=0?1:-1;
  anatomicalWarning="Experimental hand alignment: verify palm polarity and thumb side.";
- // Reverse the hand longitudinal polarity with a proper 180-degree rotation about the lateral axis.
- // Preserve the existing medial/lateral camera assignment and original mesh geometry.
- baseAlignment=new Matrix3D(side.X,front.X,-up.X,0,side.Y,front.Y,-up.Y,0,side.Z,front.Z,-up.Z,0,0,0,0,1);
+ // Proper rigid rotation: distal direction +Z, palm toward -Y, thumb camera selected separately.
+ baseAlignment=new Matrix3D(side.X,-front.X,up.X,0,side.Y,-front.Y,up.Y,0,side.Z,-front.Z,up.Z,0,0,0,0,1);
+ if(Math.Abs(radial)<Math.Max(2,w*.04)||Math.Abs((high-mid)-(mid-low))<Math.Max(.5,depth*.04))
+ anatomicalWarning="Hand direction uncertain: verify palm and thumb; use Alignment corrections.";
  return true;
 }
 // Independent foot profile: broad forefoot, narrow heel, flattened plantar axis.
@@ -917,7 +951,7 @@ bool TryFootAlignment(Vector3D up, Vector3D side, Vector3D front, System.Collect
  return true;
 }
 string anatomicalWarning="";
-void AutoAlign(MeshGeometry3D mesh,bool headOnly=false){
+void AutoAlign(MeshGeometry3D mesh,bool headOnly=false,bool handOnly=false){
 upperLimbCandidate=false; anatomicalLateralSign=0; anatomicalWarning=""; var p=mesh.Positions; int step=Math.Max(1,p.Count/20000); Vector3D mean=new(); int n=0;
 for(int i=0;i<p.Count;i+=step){mean+=(Vector3D)p[i];n++;}mean/=n;
 double[,] a=new double[3,3];for(int i=0;i<p.Count;i+=step){var d=(Vector3D)p[i]-mean;double[] q={d.X,d.Y,d.Z};for(int j=0;j<3;j++)for(int k=0;k<3;k++)a[j,k]+=q[j]*q[k];}
@@ -935,6 +969,7 @@ if(EndCount(true)<EndCount(false))up=-up;
 lo=Quant(Heights(),.01);hi=Quant(Heights(),.99);
 front=Vector3D.CrossProduct(side,up);front.Normalize();
 double Profile(double low,double high){var values=new System.Collections.Generic.List<double>();foreach(var d in samples){double h=(Vector3D.DotProduct(d,up)-lo)/(hi-lo);if(h>=low&&h<=high)values.Add(Vector3D.DotProduct(d,front));}return values.Count>0?Quant(values.ToArray(),.5):0;}
+if(handOnly){TryHandAlignment(mesh,up,side,front,samples,lo,hi);return;}
 if(!headOnly){
 if(TryLongLegAlignment(up,side,samples,lo,hi))return;
 if(TryFootAlignment(up,side,front,samples,lo,hi))return;
