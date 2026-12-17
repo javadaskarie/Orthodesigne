@@ -397,7 +397,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  Restore(true);editHistory.Record(()=>Restore(false),()=>Restore(true));
  }
 
- // Hand camera convention: origin is centered in XY; wrist/base at Z=0.
+ // Hand camera convention: whole scan centered in XY; lowest proximal extent at Z=0.
  void ResetHandCameras(){
  var b=Rect3D.Empty;var t=scanVisuals[0].Transform;foreach(var p in activeMesh.Positions)b.Union(t.Transform(p));
  var target=new Point3D(0,0,b.Z+b.SizeZ/2);
@@ -825,45 +825,63 @@ break;
 bool upperLimbCandidate;
 int anatomicalLateralSign;
 bool TryHandAlignment(MeshGeometry3D mesh, Vector3D up, Vector3D side, Vector3D front, System.Collections.Generic.List<Vector3D> samples, double lo, double hi){
- double length=hi-lo;
- if(length<70 || length>650)return false;
- double H(Vector3D p)=> (Vector3D.DotProduct(p,up)-lo)/length;
+ double total=hi-lo;
+ if(total<55)return false;
+ // Evaluate both ends and multiple physical hand lengths. The palm window must not
+ // move into the forearm or upper arm merely because more of the limb was scanned.
  double Q(System.Collections.Generic.List<double> v,double f){v.Sort();return v[(int)(f*(v.Count-1))];}
- double Width(double a,double b,Vector3D axis){
- var v=new System.Collections.Generic.List<double>();foreach(var p in samples)if(H(p)>=a&&H(p)<=b)v.Add(Vector3D.DotProduct(p,axis));
- return v.Count<20?0:Q(v,.95)-Q(v,.05);}
- double Score()=>Math.Max(Width(.65,.90,side),Width(.65,.90,front))/Math.Max(1,Math.Max(Width(.35,.55,side),Width(.35,.55,front)));
- double forward=Score();up=-up;double oldLo=lo;lo=-hi;hi=-oldLo;double reverse=Score();
- if(forward>=reverse){up=-up;oldLo=lo;lo=-hi;hi=-oldLo;}
- if(Math.Max(forward,reverse)<1.15)return false;
+ double best=double.NegativeInfinity,secondEnd=double.NegativeInfinity;int bestSign=0;
+ Matrix3D bestMatrix=Matrix3D.Identity;int bestLateral=0;bool uncertain=true;
+ var lengths=new System.Collections.Generic.HashSet<double>();
+ foreach(double l in new[]{70.0,85,100,120,140,160,180,200,225,250,280})if(l<=total*1.02)lengths.Add(l);
+ if(total<=300)lengths.Add(total);
+ for(int sign=0;sign<2;sign++){
+ var z=sign==0?up:-up;double tip=sign==0?hi:-lo;
+ var x0=side;var f0=Vector3D.CrossProduct(x0,z);f0.Normalize();
+ double endBest=double.NegativeInfinity;
+ foreach(double length in lengths){
+ double D(Vector3D p)=>tip-Vector3D.DotProduct(p,z);
  var palm=new System.Collections.Generic.List<Vector3D>();Vector3D center=new();
- foreach(var p in samples)if(H(p)>=.65&&H(p)<=.87){palm.Add(p);center+=p;}
- if(palm.Count<50)return false;center/=palm.Count;
- double xx=0,xy=0,yy=0;
- foreach(var p in palm){var d=p-center;double x=Vector3D.DotProduct(d,side),y=Vector3D.DotProduct(d,front);xx+=x*x;xy+=x*y;yy+=y*y;}
+ foreach(var p in samples){double d=D(p);if(d>=length*.28&&d<=length*.62){palm.Add(p);center+=p;}}
+ if(palm.Count<35)continue;center/=palm.Count;
+ double xx=0,xy=0,yy=0;foreach(var p in palm){var d=p-center;double x=Vector3D.DotProduct(d,x0),y=Vector3D.DotProduct(d,f0);xx+=x*x;xy+=x*y;yy+=y*y;}
  double angle=.5*Math.Atan2(2*xy,xx-yy);
- side=side*Math.Cos(angle)+front*Math.Sin(angle);side.Normalize();
- front=Vector3D.CrossProduct(side,up);front.Normalize();
- double w=Width(.65,.87,side),depth=Width(.65,.87,front);
- if(w<25||depth<=0||w/depth<1.35||w/length>.65)return false;
- // Estimate palmar polarity from asymmetric palm surface relief.
- var relief=new System.Collections.Generic.List<double>();
- foreach(var p in palm)if(Math.Abs(Vector3D.DotProduct(p-center,side))<w*.22)relief.Add(Vector3D.DotProduct(p-center,front));
- if(relief.Count<20)return false;
+ var xAxis=x0*Math.Cos(angle)+f0*Math.Sin(angle);xAxis.Normalize();
+ var face=Vector3D.CrossProduct(xAxis,z);face.Normalize();
+ double Width(double from,double to,Vector3D axis){
+ var v=new System.Collections.Generic.List<double>();foreach(var p in samples){double d=D(p);if(d>=length*from&&d<=length*to)v.Add(Vector3D.DotProduct(p,axis));}
+ return v.Count<15?0:Q(v,.95)-Q(v,.05);}
+ double w=Width(.28,.62,xAxis),depth=Width(.28,.62,face);
+ if(w<18||depth<3||w/depth<1.35||w/length<.19||w/length>.85)continue;
+ double wrist=Width(.75,1.05,xAxis),wristDepth=Width(.75,1.05,face);
+ var thumb=new System.Collections.Generic.List<double>();var fingers=new System.Collections.Generic.List<double>();var relief=new System.Collections.Generic.List<double>();
+ foreach(var p in samples){double d=D(p),x=Vector3D.DotProduct(p-center,xAxis);if(d>=length*.30&&d<=length*.70)thumb.Add(x);if(d>=length*.03&&d<=length*.23)fingers.Add(x);}
+ foreach(var p in palm)if(Math.Abs(Vector3D.DotProduct(p-center,xAxis))<w*.22)relief.Add(Vector3D.DotProduct(p-center,face));
+ if(thumb.Count<15||fingers.Count<15||relief.Count<15)continue;
  double low=Q(relief,.10),mid=Q(relief,.50),high=Q(relief,.90);
- if(high-mid<mid-low){front=-front;side=-side;}
- // Radial protrusion near the thumb base determines the lateral camera.
- var thumb=new System.Collections.Generic.List<double>();var fingers=new System.Collections.Generic.List<double>();
- foreach(var p in samples){double h=H(p),x=Vector3D.DotProduct(p-center,side);if(h>=.60&&h<=.83)thumb.Add(x);if(h>=.87&&h<=.98)fingers.Add(x);}
- if(thumb.Count<20||fingers.Count<20)return false;
+ double polarity=(high-mid)-(mid-low);
  double radial=(Q(thumb,.95)-Q(fingers,.95))-(Q(fingers,.05)-Q(thumb,.05));
- upperLimbCandidate=true;
- anatomicalLateralSign=radial>=0?1:-1;
- anatomicalWarning="Experimental hand alignment: verify palm polarity and thumb side.";
- // Proper rigid rotation: distal direction +Z, palm toward -Y, thumb camera selected separately.
- baseAlignment=new Matrix3D(side.X,-front.X,up.X,0,side.Y,-front.Y,up.Y,0,side.Z,-front.Z,up.Z,0,0,0,0,1);
- if(Math.Abs(radial)<Math.Max(2,w*.04)||Math.Abs((high-mid)-(mid-low))<Math.Max(.5,depth*.04))
- anatomicalWarning="Hand direction uncertain: verify palm and thumb; use Alignment corrections.";
+ // Penalize cylindrical arm ends and favor a flattened palm, narrower wrist,
+ // and an asymmetric lateral thumb envelope. Missing wrist is allowed for short scans.
+ double wristRatio=wrist>0?w/wrist:1.05;
+ double score=Math.Min(3,w/depth)*.6+Math.Min(2,wristRatio)*.65+Math.Min(.5,Math.Abs(radial)/w)*2;
+ if(wristDepth>0&&wrist>0)score+=Math.Min(.5,wristDepth/w)*.15;
+ if(wristRatio<.8)score-=.7;
+ if(Math.Abs(radial)<w*.035)score-=.35;
+ if(polarity<0){face=-face;xAxis=-xAxis;radial=-radial;}
+ if(score>endBest)endBest=score;
+ if(score<=best)continue;
+ best=score;bestSign=sign;bestLateral=radial>=0?1:-1;
+ bestMatrix=new Matrix3D(xAxis.X,-face.X,z.X,0,xAxis.Y,-face.Y,z.Y,0,xAxis.Z,-face.Z,z.Z,0,0,0,0,1);
+ uncertain=Math.Abs(radial)<Math.Max(2,w*.04)||Math.Abs(polarity)<Math.Max(.5,depth*.04);
+ }
+ if(sign==0)secondEnd=endBest;else if(bestSign==0)secondEnd=endBest;
+ }
+ if(best<1.55)return false;
+ upperLimbCandidate=true;anatomicalLateralSign=bestLateral;baseAlignment=bestMatrix;
+ anatomicalWarning=uncertain||best-secondEnd<.20?
+ "Hand/arm alignment uncertain: verify fingers, palm and thumb; use Alignment corrections.":
+ "Experimental hand/arm alignment: verify distal direction, palm and thumb.";
  return true;
 }
 // Independent foot profile: broad forefoot, narrow heel, flattened plantar axis.
@@ -1046,7 +1064,7 @@ var m=baseAlignment;m.Rotate(orientation);
 var bounds=Rect3D.Empty;foreach(var point in activeMesh.Positions)bounds.Union(m.Transform(point));
 if(bounds.IsEmpty)throw new InvalidDataException("Empty scan bounds");
 var c=new Point3D(bounds.X+bounds.SizeX/2,bounds.Y+bounds.SizeY/2,bounds.Z+bounds.SizeZ/2);
-// Hands stand on the XY plane; other scans retain origin centering.
+// The lowest point of the complete upper-limb scan (wrist, forearm, elbow or upper arm) rests at Z=0. Never use a fixed wrist landmark.
  if(upperLimbCandidate)c.Z=bounds.Z;
  m.Translate(scanCenter-c);
 var verified=Rect3D.Empty;foreach(var point in activeMesh.Positions)verified.Union(m.Transform(point));
@@ -1054,6 +1072,6 @@ var residual=new Vector3D(verified.X+verified.SizeX/2,verified.Y+verified.SizeY/
 double tolerance=Math.Max(1e-7,Math.Max(verified.SizeX,Math.Max(verified.SizeY,verified.SizeZ))*1e-9);
 if(residual.Length>tolerance)throw new InvalidDataException("Scan origin verification failed");
 var t=new MatrixTransform3D(m);t.Freeze();foreach(var visual in scanVisuals)if(visual!=null)visual.Transform=t;foreach(var pair in otherLayerVisuals)foreach(var visual in pair.Value)visual.Transform=t;foreach(var visual in curveVisuals)if(visual!=null)visual.Transform=t;foreach(var layer in savedCurves.Values)foreach(var visual in layer.Visuals)if(visual!=null)visual.Transform=t;
-Status.Text=upperLimbCandidate?"Hand base on XY plane | original file unchanged":"Scan centered at world origin | original file unchanged";}
+Status.Text=upperLimbCandidate?"Upper-limb scan base on XY plane | original file unchanged":"Scan centered at world origin | original file unchanged";}
 }
 // Build checkpoint: manual Clean Scan; no automatic cleanup added.
