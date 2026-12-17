@@ -443,7 +443,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var undo=Add("↶","Undo (Ctrl+Z)",()=>editHistory.Undo(),1);undo.FontSize=22;undo.Width=42;undo.Padding=new Thickness(2);
  var redo=Add("↷","Redo (Ctrl+Y)",()=>editHistory.Redo(),2);redo.FontSize=22;redo.Width=42;redo.Padding=new Thickness(2);
  Add("⊕ Align Scan","Align and center scan at world origin",RecenterCurrent,3);
- foreach(UIElement child in bar.Children){if(child is Button b){b.Height=32;b.Margin=new Thickness(3,2,3,2);b.Padding=new Thickness(7,2);b.VerticalAlignment=VerticalAlignment.Center;}else if(child is ComboBox combo){combo.Height=32;combo.VerticalAlignment=VerticalAlignment.Center;}}
+ foreach(UIElement child in bar.Children){if(child is Button b){b.Height=32;b.Margin=new Thickness(3,2,3,2);b.Padding=new Thickness(7,2,7,2);b.VerticalAlignment=VerticalAlignment.Center;}else if(child is ComboBox combo){combo.Height=32;combo.VerticalAlignment=VerticalAlignment.Center;}}
  PreviewKeyDown+=(s,e)=>{if(System.Windows.Input.Keyboard.Modifiers!=System.Windows.Input.ModifierKeys.Control)return;if(e.Key==System.Windows.Input.Key.Z){editHistory.Undo();e.Handled=true;}else if(e.Key==System.Windows.Input.Key.Y){editHistory.Redo();e.Handled=true;}};
  }
  void RecenterCurrent()=>RecenterCurrent(false);
