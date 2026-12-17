@@ -63,7 +63,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  Icon=bitmap;
  var root=(DockPanel)Content;var bar=(StackPanel)root.Children[1];root.Children.RemoveAt(1);
  var header=new DockPanel{Background=(Brush)Resources["ChromeFace"]};DockPanel.SetDock(header,Dock.Top);
- var logo=new Border{Width=72,Height=72,Margin=new Thickness(6),Padding=new Thickness(3),CornerRadius=new CornerRadius(5),BorderThickness=new Thickness(2),BorderBrush=(Brush)Resources["ChromeEdge"],Background=(Brush)Resources["ChromeFace"],Child=new Image{Source=bitmap,Stretch=Stretch.Uniform},Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=8,ShadowDepth=3,Opacity=.45}};
+ var logo=new Border{Width=50,Height=50,Margin=new Thickness(4),Padding=new Thickness(2),CornerRadius=new CornerRadius(5),BorderThickness=new Thickness(2),BorderBrush=(Brush)Resources["ChromeEdge"],Background=(Brush)Resources["ChromeFace"],Child=new Image{Source=bitmap,Stretch=Stretch.Uniform},Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=8,ShadowDepth=3,Opacity=.45}};
  DockPanel.SetDock(logo,Dock.Left);header.Children.Add(logo);header.Children.Add(bar);root.Children.Insert(1,header);
  }catch(IOException){}catch(InvalidOperationException){}
  }
@@ -378,10 +378,12 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  void SetupEditingToolbar(){
  var root=(DockPanel)Content;
  var bar=(StackPanel)root.Children[1];
+ bar.MinHeight=58;bar.VerticalAlignment=VerticalAlignment.Center;
  Button Add(string label, string tip, Action action,int index){var button=new Button{Content=label,ToolTip=tip};button.Click+=(s,e)=>action();bar.Children.Insert(index,button);return button;}
  var undo=Add("↶","Undo (Ctrl+Z)",()=>editHistory.Undo(),1);undo.FontSize=22;undo.Width=42;undo.Padding=new Thickness(2);
  var redo=Add("↷","Redo (Ctrl+Y)",()=>editHistory.Redo(),2);redo.FontSize=22;redo.Width=42;redo.Padding=new Thickness(2);
  Add("⊕ Align Scan","Align and center scan at world origin",RecenterCurrent,3);
+ foreach(UIElement child in bar.Children){if(child is Button b){b.Height=32;b.Margin=new Thickness(3,2,3,2);b.Padding=new Thickness(7,2);b.VerticalAlignment=VerticalAlignment.Center;}else if(child is ComboBox combo){combo.Height=32;combo.VerticalAlignment=VerticalAlignment.Center;}}
  PreviewKeyDown+=(s,e)=>{if(System.Windows.Input.Keyboard.Modifiers!=System.Windows.Input.ModifierKeys.Control)return;if(e.Key==System.Windows.Input.Key.Z){editHistory.Undo();e.Handled=true;}else if(e.Key==System.Windows.Input.Key.Y){editHistory.Redo();e.Handled=true;}};
  }
  void RecenterCurrent()=>RecenterCurrent(false);
