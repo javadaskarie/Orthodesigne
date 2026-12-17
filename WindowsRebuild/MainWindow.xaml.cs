@@ -371,7 +371,21 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  if(!ReferenceEquals(activeMesh,old)||revision!=previewRevision||!selected.SetEquals(mask))return;
  var g=result.mesh;var newColors=result.colors;if(g.Positions.Count==0){Status.Text="Cannot delete entire scan";return;}
  void Set(MeshGeometry3D mesh,System.Collections.Generic.IEnumerable<Color?> colors){previewRevision++;ResetCleanGuides();selected.Clear();for(int i=0;i<4;i++)if(selectionVisuals[i]!=null){ports[i].Children.Remove(selectionVisuals[i]);selectionVisuals[i]=null;}activeMesh=mesh;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(colors);Properties.Text=mesh.TriangleIndices.Count==0?mesh.Positions.Count.ToString("N0")+" points":(mesh.TriangleIndices.Count/3).ToString("N0")+" triangles";RefreshDisplay();}
- Set(g,newColors);AddLayerRow("Clean "+(++cleanLayerNumber).ToString("D2"));var layerRow=Layers.Items[Layers.Items.Count-1];editHistory.Record(()=>{Set(old,oldColors);Layers.Items.Remove(layerRow);},()=>{Set(g,newColors);Layers.Items.Add(layerRow);SyncLayerSelection();});Status.Text="Selection deleted";
+ var sourceRow=Layers.SelectedItem as DockPanel;
+ var visibility=new System.Collections.Generic.List<(System.Windows.Controls.Primitives.ToggleButton eye,bool? state)>();
+ foreach(var item in Layers.Items)if(item is DockPanel previous&&previous.Children.Count>0&&previous.Children[0] is System.Windows.Controls.Primitives.ToggleButton eye)visibility.Add((eye,eye.IsChecked));
+ Set(g,newColors);AddLayerRow("Clean "+(++cleanLayerNumber).ToString("D2"));var layerRow=(DockPanel)Layers.Items[Layers.Items.Count-1];
+ var createdEye=(System.Windows.Controls.Primitives.ToggleButton)layerRow.Children[0];
+ var afterVisibility=visibility.ConvertAll(entry=>(eye:entry.eye,state:entry.eye.IsChecked));
+ void RestoreClean(bool redo){
+ syncingLayers=true;
+ try{
+ if(redo){if(!Layers.Items.Contains(layerRow))Layers.Items.Add(layerRow);foreach(var entry in afterVisibility)entry.eye.IsChecked=entry.state;createdEye.IsChecked=true;Set(g,newColors);Layers.SelectedItem=layerRow;}
+ else{Layers.Items.Remove(layerRow);foreach(var entry in visibility)entry.eye.IsChecked=entry.state;Set(old,oldColors);if(sourceRow!=null&&Layers.Items.Contains(sourceRow))Layers.SelectedItem=sourceRow;}
+ }finally{syncingLayers=false;}
+ SyncLayerSelection();RefreshDisplay();Status.Text=redo?"Clean step redone":"Clean step undone";
+ }
+ editHistory.Record(()=>RestoreClean(false),()=>RestoreClean(true));Status.Text="Selection deleted";
  }catch(Exception ex){Status.Text="Delete failed: "+ex.Message;}finally{deletingClean=false;}
  }
  readonly EditHistory editHistory=new();
