@@ -178,65 +178,9 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  button.Template=template;button.Margin=new Thickness(1);
  }
  Raised(nav);Raised(toggle);Raised(repairButton);repairButton.Click+=(o,e)=>{if(repairButton.IsChecked==true)ShowTool(repairTab);else tabs.SelectedIndex=0;};tabs.SelectionChanged+=(o,e)=>{if(e.Source==tabs)repairButton.IsChecked=tabs.SelectedItem==repairTab;};repairPanel.Children.Add(new TextBlock{Text="Brush diameter (px)"});var repairSlider=new Slider{Minimum=5,Maximum=300,Value=80};repairPanel.Children.Add(repairSlider);repairSlider.ValueChanged+=(o,e)=>repairSize=e.NewValue;var applyRepair=new Button{Content="Apply repair"};repairPanel.Children.Add(applyRepair);applyRepair.Click+=(o,e)=>ApplyRepair();var cancelRepair=new Button{Content="Cancel preview"};repairPanel.Children.Add(cancelRepair);cancelRepair.Click+=(o,e)=>CancelRepair();row.Children.Add(nav);row.Children.Add(toggle);row.Children.Add(repairButton);left.Children.Insert(0,row);void Navigate(){Activate(false);tabs.SelectedIndex=0;ResetCleanGuides();Cursor=System.Windows.Input.Cursors.Arrow;}nav.Click+=(o,e)=>Navigate();PreviewKeyDown+=(o,e)=>{if(e.Key==System.Windows.Input.Key.Escape){Navigate();e.Handled=true;}};
- var surfacePanel=new StackPanel();var surfaceTab=new TabItem{Header="Surface Editor",Content=surfacePanel,Visibility=Visibility.Collapsed};tabs.Items.Add(surfaceTab);
- var surfaceButton=new Button{Content="▧\nSurface\nEditor",FontSize=8,Width=38,Height=38,Padding=new Thickness(0),ToolTip="Edit selected mesh surface"};Raised(surfaceButton);row.Children.Add(surfaceButton);
- surfaceButton.Click+=(o,e)=>ShowTool(surfaceTab);
- tabs.SelectionChanged+=(o,e)=>{if(e.Source==tabs)surfaceTab.Visibility=tabs.SelectedItem==surfaceTab?Visibility.Visible:Visibility.Collapsed;};
- surfacePanel.Children.Add(new TextBlock{Text="Smooth selected surface"});var strength=new Slider{Minimum=0,Maximum=100,Value=30,TickFrequency=1,IsSnapToTickEnabled=true};surfacePanel.Children.Add(strength);
- var preserve=new CheckBox{Content="Preserve Anatomy",IsChecked=true};surfacePanel.Children.Add(preserve);
- var applySmooth=new Button{Content="Apply smoothing"};surfacePanel.Children.Add(applySmooth);
- applySmooth.Click+=(o,e)=>{if(activeMesh==null||activeMesh.TriangleIndices.Count==0){Status.Text="Select a mesh layer first";return;}if(strength.Value==0)return;try{var old=activeMesh;var colors=ScanReader.Colors.ToArray();var next=SurfaceSmoothing.Smooth(old,strength.Value,preserve.IsChecked==true);next.Freeze();
- void Set(MeshGeometry3D mesh){ClearClean();activeMesh=mesh;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(colors);Properties.Text=(mesh.TriangleIndices.Count/3).ToString("N0")+" triangles";RefreshDisplay();}
- Set(next);AddLayerRow("Smoothed surface");var row=Layers.Items[Layers.Items.Count-1];editHistory.Record(()=>{Set(old);Layers.Items.Remove(row);SyncLayerSelection();},()=>{Set(next);Layers.Items.Add(row);SyncLayerSelection();});Status.Text="Smoothing applied to selected mesh";
- }catch(Exception ex){Status.Text="Smoothing failed: "+ex.Message;}};
- var solidPanel=new StackPanel();var solidTab=new TabItem{Header="Make Solid",Content=solidPanel,Visibility=Visibility.Collapsed};tabs.Items.Add(solidTab);
- var solidButton=new Button{Content="◇\nMake\nSolid",FontSize=9,Width=38,Height=38,Padding=new Thickness(0),ToolTip="Close selected mesh into a solid"};Raised(solidButton);row.Children.Add(solidButton);solidButton.Click+=(o,e)=>ShowTool(solidTab);
- tabs.SelectionChanged+=(o,e)=>{if(e.Source==tabs)solidTab.Visibility=tabs.SelectedItem==solidTab?Visibility.Visible:Visibility.Collapsed;};
- var patternBox=new ComboBox{ItemsSource=Enum.GetValues(typeof(InfillPatterns.Pattern)),SelectedIndex=0};solidPanel.Children.Add(patternBox);
- TextBox Number(string label,string value){solidPanel.Children.Add(new TextBlock{Text=label});var box=new TextBox{Text=value};solidPanel.Children.Add(box);return box;}
- var densityBox=Number("Infill density (%)","30");var cellBox=Number("Cell size (mm)","5");var wallBox=Number("Wall thickness (mm)","2");var stepBox=Number("Voxel resolution (mm)","1");
- patternBox.SelectionChanged+=(o,e)=>{bool solid=patternBox.SelectedIndex==0;densityBox.IsEnabled=!solid;cellBox.IsEnabled=!solid;if(solid)densityBox.Text="100";};densityBox.Text="100";densityBox.IsEnabled=false;cellBox.IsEnabled=false;
- var partBox=new ComboBox{ItemsSource=new[]{"Full Model","Infill Only","Wall Only","Section View"},SelectedIndex=0};solidPanel.Children.Add(partBox);
- var axisBox=new ComboBox{ItemsSource=new[]{"X","Y","Z"},SelectedIndex=2};solidPanel.Children.Add(axisBox);var sectionSlider=new Slider{Minimum=0,Maximum=100,Value=50};solidPanel.Children.Add(sectionSlider);
- var solidPreview=new Button{Content="Preview"};solidPanel.Children.Add(solidPreview);var solidCancel=new Button{Content="Cancel preview"};solidPanel.Children.Add(solidCancel);var solidApply=new Button{Content="Apply Solid"};solidPanel.Children.Add(solidApply);
- MeshGeometry3D BuildSolid(int part){
- var closed=SolidClosure.Close(activeMesh);var pattern=(InfillPatterns.Pattern)patternBox.SelectedItem;
- if(pattern==InfillPatterns.Pattern.Solid&&part==0)return closed;
- double density=pattern==InfillPatterns.Pattern.Solid?100:double.Parse(densityBox.Text);double cell=double.Parse(cellBox.Text),wall=double.Parse(wallBox.Text),step=double.Parse(stepBox.Text);
- if(!double.IsFinite(step)||step<=0)throw new ArgumentException("Invalid resolution");
- var b=closed.Bounds;double samples=Math.Ceiling(b.SizeX/step)*Math.Ceiling(b.SizeY/step)*Math.Ceiling(b.SizeZ/step);
- if(samples*(closed.TriangleIndices.Count/3.0)>20000000)throw new InvalidOperationException("Distance calculation budget exceeded; use a smaller mesh or coarser resolution.");
- return VolumeMeshing.Build(b,MeshDistance.Create(closed),pattern,density,cell,wall,step,out _,part,axisBox.SelectedIndex,sectionSlider.Value/100);
- }
- solidPreview.Click+=(o,e)=>{if(activeMesh==null)return;try{var mesh=BuildSolid(partBox.SelectedIndex);mesh.Freeze();var material=new DiffuseMaterial(Brushes.LimeGreen);var model=new GeometryModel3D(mesh,material){BackMaterial=material};model.Freeze();foreach(var visual in scanVisuals)if(visual!=null)visual.Content=model;Status.Text="Solid preview; Apply saves full geometry";}catch(Exception ex){Status.Text="Preview failed: "+ex.Message;}};
- solidCancel.Click+=(o,e)=>RefreshDisplay();
- tabs.SelectionChanged+=(o,e)=>{if(e.Source==tabs&&tabs.SelectedItem!=solidTab)RefreshDisplay();};
- solidApply.Click+=(o,e)=>{if(activeMesh==null||activeMesh.TriangleIndices.Count==0){Status.Text="Select a mesh first";return;}try{
- var old=activeMesh;var oldColors=ScanReader.Colors.ToArray();var next=BuildSolid(0);next.Freeze();var wallPart=BuildSolid(2);wallPart.Freeze();var infillPart=BuildSolid(1);infillPart.Freeze();
- void SetSolid(MeshGeometry3D mesh,Color?[] colors){ClearClean();activeMesh=mesh;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(colors);Properties.Text=(mesh.TriangleIndices.Count/3).ToString("N0")+" triangles";RefreshDisplay();}
- SetSolid(next,Array.Empty<Color?>());AddLayerRow("Solid",true);var solidRow=(DockPanel)Layers.Items[Layers.Items.Count-1];AttachSolidVisibility(solidRow,wallPart,infillPart);editHistory.Record(()=>{Layers.Items.Remove(solidRow);SetSolid(old,oldColors);},()=>{Layers.Items.Add(solidRow);SetSolid(next,Array.Empty<Color?>());});Status.Text="Closed solid created as independent layer";
- }catch(Exception ex){Status.Text="Make Solid failed: "+ex.Message;}};
- var curvePanel=new StackPanel();var curveTab=new TabItem{Header="Curve on Surface",Content=curvePanel,Visibility=Visibility.Collapsed};tabs.Items.Add(curveTab);
- var curveButton=new Button{Content="⌁\nCurve on\nSurface",FontSize=8,Width=38,Height=38,Padding=new Thickness(0)};Raised(curveButton);int surfaceIndex=row.Children.IndexOf(surfaceButton);row.Children.Remove(surfaceButton);row.Children.Insert(surfaceIndex,curveButton);row.Children.Add(surfaceButton);curveButton.Click+=(o,e)=>ShowTool(curveTab);
- var curveUndo=new Button{Content="Undo Curve"};var curveRedo=new Button{Content="Redo Curve"};curvePanel.Children.Add(curveUndo);curvePanel.Children.Add(curveRedo);curveUndo.Click+=(o,e)=>RestoreCurveHistory(curveUndoHistory,curveRedoHistory);curveRedo.Click+=(o,e)=>RestoreCurveHistory(curveRedoHistory,curveUndoHistory);
- var showPoints=new CheckBox{Content="Show control points",IsChecked=true};curvePanel.Children.Add(showPoints);showPoints.Checked+=(o,e)=>{curveShowPoints=true;RefreshCurveVisual();};showPoints.Unchecked+=(o,e)=>{curveShowPoints=false;RefreshCurveVisual();};
- var editMode=new ComboBox{ItemsSource=new[]{"Draw","Insert Point","Delete Point","Move Point"},SelectedIndex=0};curvePanel.Children.Add(editMode);editMode.SelectionChanged+=(o,e)=>{curveEditMode=editMode.SelectedIndex;curveMoveIndex=-1;};
- var axisPanel=new StackPanel();curvePanel.Children.Add(axisPanel);
- for(int axis=0;axis<3;axis++){int captured=axis;var axisRow=new StackPanel{Orientation=Orientation.Horizontal};var value=new TextBox{Text="0",Width=65};var apply=new Button{Content=new[]{"X","Y","Z"}[axis]+" →",Foreground=new[]{Brushes.Red,Brushes.Green,Brushes.Blue}[axis]};axisRow.Children.Add(apply);axisRow.Children.Add(value);axisRow.Children.Add(new TextBlock{Text=" mm"});axisPanel.Children.Add(axisRow);apply.Click+=(o,e)=>{if(double.TryParse(value.Text,out double mm))MoveCurveAxis(captured,mm);else Status.Text="Enter a valid distance";};}
- curvePanel.Children.Add(new TextBlock{Text="Smooth Curve (0–100%)"});
- var curveStrength=new Slider{Minimum=0,Maximum=100,Value=0,TickFrequency=1,IsSnapToTickEnabled=true};curvePanel.Children.Add(curveStrength);
- curvePanel.Children.Add(new TextBlock{Text="Control points remain fixed"});
- var smoothPreview=new Button{Content="Preview Smooth"};var smoothApply=new Button{Content="Apply Smooth"};var smoothCancel=new Button{Content="Cancel Preview"};
- curvePanel.Children.Add(smoothPreview);curvePanel.Children.Add(smoothApply);curvePanel.Children.Add(smoothCancel);
- smoothPreview.Click+=(o,e)=>{try{if(curveControls.Count<2)throw new InvalidOperationException("Draw a curve first.");curvePreviewStrength=curveStrength.Value/100;curvePreview=CalculateCurve(curveControls,curveClosed,curvePreviewStrength);RefreshCurveVisual();Status.Text="Smooth preview";}catch(Exception ex){Status.Text=ex.Message;}};
- smoothApply.Click+=(o,e)=>{try{if(curveControls.Count<2)throw new InvalidOperationException("Draw a curve first.");var candidate=CalculateCurve(curveControls,curveClosed,curveStrength.Value/100);RecordCurve(CaptureCurve());curveSmoothStrength=curveStrength.Value/100;curvePreview=null;curveVertices.Clear();curveVertices.AddRange(candidate);RefreshCurveVisual();Status.Text="Smooth curve applied";}catch(Exception ex){Status.Text=ex.Message;}};
- smoothCancel.Click+=(o,e)=>{curvePreview=null;curveStrength.Value=curveSmoothStrength*100;RefreshCurveVisual();};
- var saveCurve=new Button{Content="Save Curve Layer"};curvePanel.Children.Add(saveCurve);saveCurve.Click+=(o,e)=>{try{SaveCurveLayer();}catch(Exception ex){Status.Text=ex.Message;}};
- var createPanel=new Button{Content="Create Surface"};curvePanel.Children.Add(createPanel);createPanel.Click+=(o,e)=>{try{CreateLivePanel();}catch(Exception ex){ClearLivePanel();Status.Text=ex.Message;}};
- curvePanel.Children.Add(new TextBlock{Text="Transition Distance (mm)"});var transitionSlider=new Slider{Minimum=1,Maximum=100,Value=30};curvePanel.Children.Add(transitionSlider);var regionPicker=new ComboBox();curvePanel.Children.Add(regionPicker);var regionApply=new Button{Content="Apply region"};var regionCancel=new Button{Content="Cancel region"};curvePanel.Children.Add(regionApply);curvePanel.Children.Add(regionCancel);int regionId=-1;double regionOriginal=30;bool regionSync=false;regionPicker.DropDownOpened+=(o,e)=>{regionPicker.Items.Clear();for(int k=0;k<curveControls.Count;k++)regionPicker.Items.Add("P"+(k+1));};regionPicker.SelectionChanged+=(o,e)=>{if(regionPicker.SelectedIndex<0||regionPicker.SelectedIndex>=curveControls.Count)return;regionId=curveControls[regionPicker.SelectedIndex];regionOriginal=TransitionAt(regionId);regionSync=true;transitionSlider.Value=regionOriginal;regionSync=false;};transitionSlider.ValueChanged+=(o,e)=>{if(regionSync||regionId<0||!curveControls.Contains(regionId))return;regionalTransition[regionId]=e.NewValue;RefreshLivePanel();};regionApply.Click+=(o,e)=>{if(regionId>=0)regionOriginal=TransitionAt(regionId);};regionCancel.Click+=(o,e)=>{if(regionId<0)return;regionalTransition[regionId]=regionOriginal;regionSync=true;transitionSlider.Value=regionOriginal;regionSync=false;RefreshLivePanel();};
- var curveClose=new Button{Content="Close Curve"};curveToggleButton=curveClose;var curveReset=new Button{Content="Reset"};curvePanel.Children.Add(curveClose);curvePanel.Children.Add(curveReset);
- curveReset.Click+=(o,e)=>ResetSurfaceCurve();curveClose.Click+=(o,e)=>{try{if(curveClosed)RebuildCurve(new System.Collections.Generic.List<int>(curveControls),false);else{if(curveControls.Count<3)throw new InvalidOperationException("Add at least three points");CloseSurfaceCurve();}}catch(Exception ex){Status.Text=ex.Message;}};
- tabs.SelectionChanged+=(o,e)=>{if(e.Source!=tabs)return;curvePicking=tabs.SelectedItem==curveTab;if(!curvePicking)foreach(var canvas in cleanOverlays)canvas?.Children.Clear();curveTab.Visibility=curvePicking?Visibility.Visible:Visibility.Collapsed;};
+ row.Children.Remove(repairButton);
+ var editableButton=new Button{Content="Editable\nSurface",FontSize=9,Width=38,Height=38,Padding=new Thickness(0),ToolTip="Create independent editable mesh surface"};Raised(editableButton);row.Children.Add(editableButton);
+ editableButton.Click+=(o,e)=>{Navigate();CreateEditableSurface();};
  var tools=new ComboBox();foreach(var name in new[]{"Select","Brush","Line Cut","Circle","Ellipse","Diamond","Polygon","Lasso"})tools.Items.Add(name);tools.SelectedIndex=0;panel.Children.Add(tools);
  var diameterPanel=new StackPanel{Visibility=Visibility.Collapsed};panel.Children.Add(diameterPanel);var diameterLabel=new TextBlock();diameterPanel.Children.Add(diameterLabel);var slider=new Slider{Minimum=0,Maximum=100,Value=20,TickFrequency=1,IsSnapToTickEnabled=true};diameterPanel.Children.Add(slider);slider.ValueChanged+=(o,e)=>{if(cleanTool=="Brush")brushSize=e.NewValue;else if(cleanTool=="Circle")circleSize=e.NewValue;else if(cleanTool=="Ellipse")ellipseSize=e.NewValue;diameterLabel.Text=(cleanTool=="Ellipse"?"Width: ":"Diameter: ")+e.NewValue.ToString("F0")+" px";};
  var submenus=new System.Collections.Generic.Dictionary<string,StackPanel>();var checks=new System.Collections.Generic.Dictionary<string,CheckBox>();foreach(string name in tools.Items){var sub=new StackPanel{Visibility=name==cleanTool?Visibility.Visible:Visibility.Collapsed};var check=new CheckBox{Content="Select Through",IsChecked=true};sub.Children.Add(check);panel.Children.Add(sub);submenus[name]=sub;checks[name]=check;check.Checked+=(o,e)=>{if(cleanTool==name){selectThrough=true;ClearClean();}};check.Unchecked+=(o,e)=>{if(cleanTool==name){selectThrough=false;ClearClean();}};}
@@ -248,14 +192,12 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  foreach(string name in tools.Items)command[name]=()=>{ShowTool(tab);Activate(true);tools.SelectedItem=name;};
  foreach(string mode in new[]{"High Detail","Shaded","Mesh","Rendered","Point Cloud","Original Scan Color"})command[mode]=()=>ModePicker.SelectedItem=mode;
 
- command["Align Scan"]=RecenterCurrent;command["Align Head and Neck"]=()=>RecenterCurrent(true);command["Select"]=Navigate;command["Curve on Surface"]=()=>ShowTool(curveTab);command["Make Solid"]=()=>ShowTool(solidTab);command["Surface Editor"]=()=>ShowTool(surfaceTab);command["Repair Scan"]=()=>{ShowTool(repairTab);};command["Select Area"]=()=>{ShowTool(tab);tools.SelectedItem="Select";};
+ command["Align Scan"]=RecenterCurrent;command["Align Head and Neck"]=()=>RecenterCurrent(true);command["Select"]=Navigate;command["Editable Surface"]=()=>{Navigate();CreateEditableSurface();};command["Select Area"]=()=>{ShowTool(tab);tools.SelectedItem="Select";};
  foreach(UIElement child in root.Children)if(child is Menu menu){foreach(var item in menu.Items)if(item is MenuItem toolsMenu&&Equals(toolsMenu.Header,"Tools")){toolsMenu.Items.Clear();void Add(ItemCollection target,string name,Action action){var entry=new MenuItem{Header=name};entry.Click+=(o,e)=>action();target.Add(entry);}
  void Group(string name,Action open,Action<ItemCollection> children){var entry=new MenuItem{Header=name};Add(entry.Items,"Open tool",open);children(entry.Items);toolsMenu.Items.Add(entry);}
  Add(toolsMenu.Items,"Open Scan",command["Open Scan"]);Add(toolsMenu.Items,"Select",Navigate);
  Group("Clean Scan",command["Clean Scan"],items=>{foreach(string name in tools.Items)Add(items,name,command[name]);Add(items,"Clear Selection",DeleteClean);Add(items,"Undo",command["Undo"]);Add(items,"Redo",command["Redo"]);});
- Group("Repair Scan",command["Repair Scan"],items=>{Add(items,"Apply repair",ApplyRepair);Add(items,"Cancel preview",CancelRepair);});
- Group("Curve on Surface",command["Curve on Surface"],items=>{foreach(string name in editMode.Items){var mode=name;Add(items,mode,()=>{ShowTool(curveTab);editMode.SelectedItem=mode;});}Add(items,"Smooth preview",()=>{ShowTool(curveTab);smoothPreview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));});Add(items,"Apply smooth",()=>smoothApply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));Add(items,"Close / Open Curve",()=>curveClose.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));Add(items,"Save Curve Layer",()=>saveCurve.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));});
- Group("Surface Editor",command["Surface Editor"],items=>{});Group("Make Solid",command["Make Solid"],items=>{});
+ Add(toolsMenu.Items,"Editable Surface",command["Editable Surface"]);
  Group("Alignment",RecenterCurrent,items=>{Add(items,"Align Scan",command["Align Scan"]);Add(items,"Align Head and Neck",command["Align Head and Neck"]);});
  Group("Display",()=>{},items=>{foreach(string mode in new[]{"High Detail","Shaded","Mesh","Rendered","Point Cloud","Original Scan Color"})Add(items,mode,command[mode]);});break;}break;}
  for(int idx=0;idx<root.Children.Count;idx++)if(root.Children[idx] is TextBox old){
@@ -269,6 +211,41 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  label.MouseLeftButtonDown+=(o,e)=>{box.Focus();if(box.Template.FindName("PART_EditableTextBox",box) is TextBox input)input.Focus();};break;}
 
  panel.Children.Add(new TextBlock{Text="Drag shapes; polygon: click vertices, double-click to finish.",TextWrapping=TextWrapping.Wrap});
+ }
+
+ void CreateEditableSurface(){
+ if(activeMesh==null||activeMesh.TriangleIndices.Count==0){Status.Text="Select a triangulated scan first";return;}
+ if(selectingClean||deletingClean){Status.Text="Finish scan cleaning first";return;}
+ try{
+ var source=activeMesh;var colors=ScanReader.Colors.ToArray();var sourceRow=Layers.SelectedItem as DockPanel;
+ var next=new MeshGeometry3D();
+ // Weld only exactly coincident vertices; do not smooth, offset or close the scan.
+ var map=new System.Collections.Generic.Dictionary<Point3D,int>();
+ var remap=new int[source.Positions.Count];
+ var resultColors=new System.Collections.Generic.List<Color?>();
+ bool hasColors=colors.Length==source.Positions.Count;
+ for(int i=0;i<remap.Length;i++){
+ var p=source.Positions[i];if(!double.IsFinite(p.X)||!double.IsFinite(p.Y)||!double.IsFinite(p.Z))throw new InvalidDataException("Non-finite scan coordinates");
+ if(!map.TryGetValue(p,out int id)){id=next.Positions.Count;map.Add(p,id);next.Positions.Add(p);if(hasColors)resultColors.Add(colors[i]);}remap[i]=id;
+ }
+ var faces=new System.Collections.Generic.HashSet<(int,int,int)>();
+ var t=source.TriangleIndices;if(t.Count%3!=0)throw new InvalidDataException("Invalid triangle list");
+ for(int i=0;i<t.Count;i+=3){
+ int x=remap[t[i]],y=remap[t[i+1]],z=remap[t[i+2]];
+ if(x==y||y==z||z==x)continue;
+ if(Vector3D.CrossProduct(next.Positions[y]-next.Positions[x],next.Positions[z]-next.Positions[x]).LengthSquared==0)continue;
+ int lo=Math.Min(x,Math.Min(y,z)),hi=Math.Max(x,Math.Max(y,z));if(!faces.Add((lo,x+y+z-lo-hi,hi)))continue;
+ next.TriangleIndices.Add(x);next.TriangleIndices.Add(y);next.TriangleIndices.Add(z);
+ }
+ if(next.TriangleIndices.Count==0)throw new InvalidDataException("No valid surface triangles");
+ next.Freeze();var newColors=resultColors.ToArray();
+ var visibility=new System.Collections.Generic.List<(System.Windows.Controls.Primitives.ToggleButton eye,bool? state)>();
+ foreach(var item in Layers.Items)if(item is DockPanel oldRow&&oldRow.Children[0] is System.Windows.Controls.Primitives.ToggleButton eye)visibility.Add((eye,eye.IsChecked));
+ void Set(MeshGeometry3D mesh,Color?[] c){ClearClean();activeMesh=mesh;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(c);Properties.Text=(mesh.TriangleIndices.Count/3).ToString("N0")+" triangles";SyncLayerSelection();RefreshDisplay();}
+ Set(next,newColors);AddLayerRow("Editable Surface");var created=(DockPanel)Layers.Items[Layers.Items.Count-1];
+ editHistory.Record(()=>{Layers.Items.Remove(created);Set(source,colors);foreach(var entry in visibility)entry.eye.IsChecked=entry.state;if(sourceRow!=null)Layers.SelectedItem=sourceRow;RefreshDisplay();},()=>{foreach(var entry in visibility)entry.eye.IsChecked=false;Layers.Items.Add(created);Set(next,newColors);RefreshDisplay();});
+ Status.Text="Editable Surface | "+next.Positions.Count.ToString("N0")+" vertices | "+(next.TriangleIndices.Count/3).ToString("N0")+" triangles | no offset";
+ }catch(Exception ex){Status.Text="Editable Surface failed: "+ex.Message;}
  }
  void CancelRepair(){repairCandidate=null;repairSource=null;RefreshDisplay();}
  void PreviewRepair(int view,System.Collections.Generic.List<Point> path){
@@ -775,7 +752,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  return HitTestResultBehavior.Continue;
  },new PointHitTestParameters(point));
  if(target==null)return;
- Layers.SelectedItem=target;Status.Text="Surface selected | Surface Editor available";
+ Layers.SelectedItem=target;Status.Text="Surface selected";
  }
  void SyncLayerSelection(){if(syncingLayers)return;syncingLayers=true;try{foreach(var item in Layers.Items)if(item is DockPanel row&&row.Tag is ValueTuple<MeshGeometry3D,Color?[]> state&&ReferenceEquals(state.Item1,activeMesh)){Layers.SelectedItem=row;break;}}finally{syncingLayers=false;}}
  void SelectLayer(){if(syncingLayers||Layers.SelectedItem is not DockPanel row||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> state)return;previewRevision++;ResetCleanGuides();selected.Clear();repairCandidate=null;repairSource=null;activeMesh=state.Item1;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(state.Item2);Properties.Text=activeMesh.TriangleIndices.Count==0?activeMesh.Positions.Count.ToString("N0")+" points":(activeMesh.TriangleIndices.Count/3).ToString("N0")+" triangles";RefreshDisplay();Status.Text="Layer selected";}
