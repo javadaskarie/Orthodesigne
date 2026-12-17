@@ -18,24 +18,36 @@ public partial class MainWindow : Window {
  if(p.showInfill.IsChecked==true)group.Children.Add(new GeometryModel3D(p.infill,mat){BackMaterial=mat});
  if(group.CanFreeze)group.Freeze();return group;
  }
- void RefreshActiveDisplay(){if(activeMesh==null)return;SyncLayerSelection();if(Layers.SelectedItem is DockPanel layer&&layer.Children[0] is System.Windows.Controls.Primitives.ToggleButton eye&&eye.IsChecked!=true){foreach(var visual in scanVisuals)if(visual!=null)visual.Content=null;return;}if(selected.Count>0){PreviewClean();return;}if(activeMesh.TriangleIndices.Count==0){var points=PointMarkers(activeMesh,null);var material=new DiffuseMaterial(scanBrush);var pm=new GeometryModel3D(points,material){BackMaterial=material};pm.Freeze();foreach(var v in scanVisuals)if(v!=null)v.Content=pm;return;}if(displayMode=="Original Scan Color"){if(ShowOriginalColors())return;Status.Text="No supported original scan colors; showing standard material";}var mat=new MaterialGroup();mat.Children.Add(new DiffuseMaterial(scanBrush));if(displayMode=="Rendered")mat.Children.Add(new SpecularMaterial(Brushes.White,32));if(displayMode=="High Detail")mat.Children.Add(new SpecularMaterial(Brushes.Gray,12));var geometry=activeMesh;
+ // Cache only the current mesh's derived render geometry; never reduce the source mesh.
+ MeshGeometry3D? renderCacheSource,renderCacheGeometry;
+ string renderCacheMode="";
+ Model3DGroup? colorRenderCache;
+ Color?[]? colorRenderCacheValues;
+ void RefreshActiveDisplay(){if(activeMesh==null)return;
+ if(!ReferenceEquals(renderCacheSource,activeMesh)){renderCacheSource=activeMesh;renderCacheGeometry=null;renderCacheMode="";colorRenderCache=null;colorRenderCacheValues=null;}SyncLayerSelection();if(Layers.SelectedItem is DockPanel layer&&layer.Children[0] is System.Windows.Controls.Primitives.ToggleButton eye&&eye.IsChecked!=true){foreach(var visual in scanVisuals)if(visual!=null)visual.Content=null;return;}if(selected.Count>0){PreviewClean();return;}if(activeMesh.TriangleIndices.Count==0){var points=renderCacheMode=="PointMarkers"&&renderCacheGeometry!=null?renderCacheGeometry:PointMarkers(activeMesh,null);renderCacheMode="PointMarkers";renderCacheGeometry=points;var material=new DiffuseMaterial(scanBrush);var pm=new GeometryModel3D(points,material){BackMaterial=material};pm.Freeze();foreach(var v in scanVisuals)if(v!=null)v.Content=pm;return;}if(displayMode=="Original Scan Color"){if(ShowOriginalColors())return;Status.Text="No supported original scan colors; showing standard material";}var mat=new MaterialGroup();mat.Children.Add(new DiffuseMaterial(scanBrush));if(displayMode=="Rendered")mat.Children.Add(new SpecularMaterial(Brushes.White,32));if(displayMode=="High Detail")mat.Children.Add(new SpecularMaterial(Brushes.Gray,12));var geometry=activeMesh;
 if(displayMode=="Mesh"||displayMode=="Point Cloud"){
+if(renderCacheMode==displayMode&&renderCacheGeometry!=null)geometry=renderCacheGeometry;
+else{
 var g=new MeshGeometry3D();var b=activeMesh.Bounds;double r=Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ))*.0007;
 void Tri(Point3D a,Point3D b,Point3D c){int n=g.Positions.Count;g.Positions.Add(a);g.Positions.Add(b);g.Positions.Add(c);g.TriangleIndices.Add(n);g.TriangleIndices.Add(n+1);g.TriangleIndices.Add(n+2);}
-void Edge(Point3D a,Point3D b){var d=b-a;if(d.LengthSquared<1e-20)return;d.Normalize();var u=Vector3D.CrossProduct(d,new Vector3D(0,0,1));if(u.LengthSquared<.01)u=Vector3D.CrossProduct(d,new Vector3D(0,1,0));u.Normalize();u*=r;var v=Vector3D.CrossProduct(d,u);Tri(a-u,b-u,b+u);Tri(a-u,b+u,a+u);Tri(a-v,b-v,b+v);Tri(a-v,b+v,a+v);}
+void Quad(Point3D a,Point3D b,Point3D c,Point3D d){int n=g.Positions.Count;g.Positions.Add(a);g.Positions.Add(b);g.Positions.Add(c);g.Positions.Add(d);g.TriangleIndices.Add(n);g.TriangleIndices.Add(n+1);g.TriangleIndices.Add(n+2);g.TriangleIndices.Add(n);g.TriangleIndices.Add(n+2);g.TriangleIndices.Add(n+3);}
+void Edge(Point3D a,Point3D b){var d=b-a;if(d.LengthSquared<1e-20)return;d.Normalize();var u=Vector3D.CrossProduct(d,new Vector3D(0,0,1));if(u.LengthSquared<.01)u=Vector3D.CrossProduct(d,new Vector3D(0,1,0));u.Normalize();u*=r;var v=Vector3D.CrossProduct(d,u);Quad(a-u,b-u,b+u,a+u);Quad(a-v,b-v,b+v,a+v);}
 if(displayMode=="Mesh"){var seen=new System.Collections.Generic.HashSet<(int,int)>();void Add(int a,int b){if(seen.Add((Math.Min(a,b),Math.Max(a,b))))Edge(activeMesh.Positions[a],activeMesh.Positions[b]);}var t=activeMesh.TriangleIndices;for(int i=0;i+2<t.Count;i+=3){Add(t[i],t[i+1]);Add(t[i+1],t[i+2]);Add(t[i+2],t[i]);}}
 else{foreach(var p in activeMesh.Positions){var x=new Vector3D(r,0,0);var y=new Vector3D(0,r,0);var z=new Vector3D(0,0,r);Tri(p-x,p+x,p+y);Tri(p-x,p+x,p-y);Tri(p-x,p+x,p+z);Tri(p-x,p+x,p-z);Tri(p-y,p+y,p+z);Tri(p-y,p+y,p-z);}}
-g.Freeze();geometry=g;}
+g.Freeze();geometry=g;renderCacheGeometry=g;renderCacheMode=displayMode;}}
 var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();foreach(var v in scanVisuals)if(v!=null)v.Content=model;Status.Text=displayMode=="Original Scan Color"?"No supported original scan colors; showing standard material":string.IsNullOrEmpty(anatomicalWarning)?displayMode:anatomicalWarning;}
  bool ShowOriginalColors(){
  if(activeMesh==null||ScanReader.Colors.Count!=activeMesh.Positions.Count||ScanReader.Colors.Exists(c=>!c.HasValue))return false;
+ if(colorRenderCache!=null&&colorRenderCacheValues!=null&&colorRenderCacheValues.Length==ScanReader.Colors.Count){
+ bool same=true;for(int i=0;i<colorRenderCacheValues.Length;i++)if(colorRenderCacheValues[i]!=ScanReader.Colors[i]){same=false;break;}
+ if(same){foreach(var v in scanVisuals)if(v!=null)v.Content=colorRenderCache;Status.Text="Original Scan Color | approximate vertex RGB";return true;}}
  var group=new Model3DGroup();var buckets=new System.Collections.Generic.Dictionary<int,MeshGeometry3D>();var t=activeMesh.TriangleIndices;
  for(int i=0;i+2<t.Count;i+=3){var a=ScanReader.Colors[t[i]].Value;var b=ScanReader.Colors[t[i+1]].Value;var c=ScanReader.Colors[t[i+2]].Value;
  int r=(a.R+b.R+c.R)/3,g=(a.G+b.G+c.G)/3,bl=(a.B+b.B+c.B)/3;int key=((r>>4)<<8)|((g>>4)<<4)|(bl>>4);
  if(!buckets.TryGetValue(key,out var mesh)){mesh=new MeshGeometry3D();buckets.Add(key,mesh);}
  for(int j=0;j<3;j++){mesh.TriangleIndices.Add(mesh.Positions.Count);mesh.Positions.Add(activeMesh.Positions[t[i+j]]);}}
  foreach(var pair in buckets){int k=pair.Key;var brush=new SolidColorBrush(Color.FromRgb((byte)(((k>>8)&15)*17),(byte)(((k>>4)&15)*17),(byte)((k&15)*17)));var mat=new EmissiveMaterial(brush);group.Children.Add(new GeometryModel3D(pair.Value,mat){BackMaterial=mat});}
- group.Freeze();foreach(var v in scanVisuals)if(v!=null)v.Content=group;Status.Text="Original Scan Color | approximate vertex RGB";return true;
+ group.Freeze();colorRenderCache=group;colorRenderCacheValues=ScanReader.Colors.ToArray();foreach(var v in scanVisuals)if(v!=null)v.Content=group;Status.Text="Original Scan Color | approximate vertex RGB";return true;
  }
  int expandedView=-1; Brush scanBrush=new SolidColorBrush(Color.FromRgb(232,217,191)); Brush surfaceBrush=Brushes.LightGray;
  readonly ModelVisual3D[] scanVisuals=new ModelVisual3D[4]; readonly Point3D scanCenter=new Point3D(0,0,0); Matrix3D baseAlignment=Matrix3D.Identity; Quaternion orientation=Quaternion.Identity; bool scanLoaded; 
@@ -213,11 +225,18 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  panel.Children.Add(new TextBlock{Text="Drag shapes; polygon: click vertices, double-click to finish.",TextWrapping=TextWrapping.Wrap});
  }
 
- void CreateEditableSurface(){
+ bool creatingEditableSurface;
+ async void CreateEditableSurface(){
  if(activeMesh==null||activeMesh.TriangleIndices.Count==0){Status.Text="Select a triangulated scan first";return;}
  if(selectingClean||deletingClean){Status.Text="Finish scan cleaning first";return;}
+ if(creatingEditableSurface){Status.Text="Editable Surface is already being prepared";return;}
+ creatingEditableSurface=true;
  try{
- var source=activeMesh;var colors=ScanReader.Colors.ToArray();var sourceRow=Layers.SelectedItem as DockPanel;
+ var original=activeMesh;var source=original.IsFrozen?original:original.Clone();if(!source.IsFrozen)source.Freeze();
+ var colors=ScanReader.Colors.ToArray();var sourceRow=Layers.SelectedItem as DockPanel;
+ var revision=previewRevision;var gesture=cleanGestureVersion;
+ Status.Text="Preparing editable surface...";
+ var result=await System.Threading.Tasks.Task.Run(()=>{
  var next=new MeshGeometry3D();
  // Weld only exactly coincident vertices; do not smooth, offset or close the scan.
  var map=new System.Collections.Generic.Dictionary<Point3D,int>();
@@ -234,18 +253,21 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  int x=remap[t[i]],y=remap[t[i+1]],z=remap[t[i+2]];
  if(x==y||y==z||z==x)continue;
  if(Vector3D.CrossProduct(next.Positions[y]-next.Positions[x],next.Positions[z]-next.Positions[x]).LengthSquared==0)continue;
- int lo=Math.Min(x,Math.Min(y,z)),hi=Math.Max(x,Math.Max(y,z));if(!faces.Add((lo,x+y+z-lo-hi,hi)))continue;
+ int lo=Math.Min(x,Math.Min(y,z)),hi=Math.Max(x,Math.Max(y,z));int middle=x!=lo&&x!=hi?x:y!=lo&&y!=hi?y:z;if(!faces.Add((lo,middle,hi)))continue;
  next.TriangleIndices.Add(x);next.TriangleIndices.Add(y);next.TriangleIndices.Add(z);
  }
  if(next.TriangleIndices.Count==0)throw new InvalidDataException("No valid surface triangles");
- next.Freeze();var newColors=resultColors.ToArray();
+ next.Freeze();return (mesh:next,colors:resultColors.ToArray());
+ });
+ if(!ReferenceEquals(activeMesh,original)||!ReferenceEquals(Layers.SelectedItem,sourceRow)||revision!=previewRevision||gesture!=cleanGestureVersion){Status.Text="Editable Surface canceled: scan or selection changed";return;}
+ var next=result.mesh;var newColors=result.colors;
  var visibility=new System.Collections.Generic.List<(System.Windows.Controls.Primitives.ToggleButton eye,bool? state)>();
  foreach(var item in Layers.Items)if(item is DockPanel oldRow&&oldRow.Children[0] is System.Windows.Controls.Primitives.ToggleButton eye)visibility.Add((eye,eye.IsChecked));
  void Set(MeshGeometry3D mesh,Color?[] c){ClearClean();activeMesh=mesh;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(c);Properties.Text=(mesh.TriangleIndices.Count/3).ToString("N0")+" triangles";SyncLayerSelection();RefreshDisplay();}
  Set(next,newColors);AddLayerRow("Editable Surface");var created=(DockPanel)Layers.Items[Layers.Items.Count-1];
- editHistory.Record(()=>{Layers.Items.Remove(created);Set(source,colors);foreach(var entry in visibility)entry.eye.IsChecked=entry.state;if(sourceRow!=null)Layers.SelectedItem=sourceRow;RefreshDisplay();},()=>{foreach(var entry in visibility)entry.eye.IsChecked=false;Layers.Items.Add(created);Set(next,newColors);RefreshDisplay();});
+ editHistory.Record(()=>{Layers.Items.Remove(created);Set(original,colors);foreach(var entry in visibility)entry.eye.IsChecked=entry.state;if(sourceRow!=null)Layers.SelectedItem=sourceRow;RefreshDisplay();},()=>{foreach(var entry in visibility)entry.eye.IsChecked=false;Layers.Items.Add(created);Set(next,newColors);RefreshDisplay();});
  Status.Text="Editable Surface | "+next.Positions.Count.ToString("N0")+" vertices | "+(next.TriangleIndices.Count/3).ToString("N0")+" triangles | no offset";
- }catch(Exception ex){Status.Text="Editable Surface failed: "+ex.Message;}
+ }catch(Exception ex){Status.Text="Editable Surface failed: "+ex.Message;}finally{creatingEditableSurface=false;}
  }
  void CancelRepair(){repairCandidate=null;repairSource=null;RefreshDisplay();}
  void PreviewRepair(int view,System.Collections.Generic.List<Point> path){
