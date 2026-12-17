@@ -1,7 +1,7 @@
 name: Windows Rhino rebuild
 on:
   push:
-    branches: [windows-rhino-rebuild, windows-rhino-v33, windows-rhino-v34, windows-rhino-v35, windows-rhino-v36]
+    branches: [windows-rhino-rebuild, windows-rhino-v33, windows-rhino-v34, windows-rhino-v35, windows-rhino-v36, windows-v2-editable-surface]
     paths: ['WindowsRebuild/**', '.github/workflows/windows-rhino-rebuild.yml']
 jobs:
   build:
