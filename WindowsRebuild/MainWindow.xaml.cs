@@ -72,8 +72,8 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  double radius=2000;
  for(int i=0;i<4;i++){
  var port=ports[i]; double aspect=Math.Max(.01,port.ActualWidth/Math.Max(1,port.ActualHeight));
- // A 20% reduction in orthographic magnification requires 25% more camera width.
- if(port.Camera is OrthographicCamera oc)oc.Width=2*radius*.98*Math.Min(1,aspect)/1.125*1.35/0.8;
+ // Increase prior orthographic magnification by 25%; keep grid spacing unchanged.
+ if(port.Camera is OrthographicCamera oc)oc.Width=2*radius*.98*Math.Min(1,aspect)/1.125*1.35;
  else if(port.Camera is PerspectiveCamera pc){
  var dir=directions[i];dir.Normalize();var forward=-dir;
  var right=Vector3D.CrossProduct(forward,pc.UpDirection);right.Normalize();
@@ -206,19 +206,19 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  ClearClean();editableRegionMode=region;repairMode=false;
  if(region){cleanTool="Select";selectThrough=false;}else{cleanTool=savedCleanTool;selectThrough=savedThrough;}
  Activate(region);toggle.IsChecked=false;
- surfaceHelp.Text=region?"Drag a rectangle in any view to select visible scan vertices. Right mouse navigates.":"Click a visible scan in any view or select its layer.";
+ surfaceHelp.Text=region?"Drag a rectangle in any view to select visible scan vertices. Right mouse navigates.":"Select Entire Scan or click the visible scan; red preview means selected. Then click Create Surface.";
  Status.Text=region?"Editable Surface: select region":"Editable Surface: select entire scan";
  }
  void OpenEditable(){if(tabs.SelectedItem!=surfaceTab)ShowTool(surfaceTab);else editableButton.IsChecked=true;}
  tabs.SelectionChanged+=(o,e)=>{if(e.Source!=tabs)return;
- if(tabs.SelectedItem==surfaceTab){editableButton.IsChecked=true;if(!editableWorkspace){savedCleanTool=cleanTool;savedThrough=selectThrough;editableWorkspace=true;SurfaceMode(false);}}
+ if(tabs.SelectedItem==surfaceTab){editableButton.IsChecked=true;if(!editableWorkspace){savedCleanTool=cleanTool;savedThrough=selectThrough;editableWorkspace=true;SurfaceMode(false);SelectWholeEditableScan();}}
  else{editableButton.IsChecked=false;surfaceTab.Visibility=Visibility.Collapsed;if(editableWorkspace){editableWorkspace=false;editableRegionMode=false;cleanTool=savedCleanTool;selectThrough=savedThrough;ClearClean();}}
  };
  editableButton.Click+=(o,e)=>{if(tabs.SelectedItem==surfaceTab)Navigate();else OpenEditable();};
  void SurfaceAction(string name,Action action){var button=new Button{Content=name,Margin=new Thickness(1,2,1,2),Padding=new Thickness(3)};button.Click+=(o,e)=>action();surfacePanel.Children.Add(button);}
- SurfaceAction("Select Entire Scan",()=>SurfaceMode(false));
+ SurfaceAction("Select Entire Scan",()=>{SurfaceMode(false);SelectWholeEditableScan();});
  SurfaceAction("Select Region",()=>SurfaceMode(true));
- SurfaceAction("Preview Surface",()=>{if(activeMesh==null||activeMesh.TriangleIndices.Count==0){Status.Text="Select a triangulated scan first";return;}if(selectingClean||creatingEditableSurface){Status.Text="Finish the current operation first";return;}if(editableRegionMode&&selected.Count==0){Status.Text="Drag a region first";return;}if(!editableRegionMode){selected.Clear();for(int i=0;i<activeMesh.Positions.Count;i++)selected.Add(i);}PreviewClean();});
+ SurfaceAction("Preview Surface",()=>{if(activeMesh==null||activeMesh.TriangleIndices.Count==0){Status.Text="Select a triangulated scan first";return;}if(selectingClean||creatingEditableSurface){Status.Text="Finish the current operation first";return;}if(editableRegionMode&&selected.Count==0){Status.Text="Drag a region first";return;}if(!editableRegionMode){SelectWholeEditableScan();return;}PreviewClean();});
  SurfaceAction("Create Surface",()=>CreateEditableSurface());
  SurfaceAction("Hide / Show Original Scan",()=>{if(lastEditableSource==null||!Layers.Items.Contains(lastEditableSource)){Status.Text="Create an editable surface first";return;}if(lastEditableSource.Children[0] is System.Windows.Controls.Primitives.ToggleButton eye){if(eye.IsChecked==true&&ReferenceEquals(Layers.SelectedItem,lastEditableSource)&&lastEditableCreated!=null&&Layers.Items.Contains(lastEditableCreated))Layers.SelectedItem=lastEditableCreated;eye.IsChecked=eye.IsChecked!=true;Status.Text=eye.IsChecked==true?"Original scan visible":"Original scan hidden";}});
  SurfaceAction("Clear Selection",()=>{ClearClean();Status.Text="Editable Surface selection cleared";});
@@ -233,13 +233,13 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  foreach(string name in tools.Items)command[name]=()=>{ShowTool(tab);Activate(true);tools.SelectedItem=name;};
  foreach(string mode in new[]{"High Detail","Shaded","Mesh","Rendered","Point Cloud","Original Scan Color"})command[mode]=()=>ModePicker.SelectedItem=mode;
 
- command["Align Scan"]=RecenterCurrent;command["Align Head and Neck"]=()=>RecenterCurrent(true);command["Align Hand"]=()=>RecenterCurrent(false,true);command["Flip Fingers"]=()=>CorrectHandAlignment(0);command["Flip Palm"]=()=>CorrectHandAlignment(1);command["Swap Thumb Side"]=()=>CorrectHandAlignment(2);command["Select"]=Navigate;command["Editable Surface"]=OpenEditable;command["Select Area"]=()=>{ShowTool(tab);tools.SelectedItem="Select";};
+ command["Flip Superior / Inferior"]=FlipBodySuperior;command["Align Scan"]=RecenterCurrent;command["Align Head and Neck"]=()=>RecenterCurrent(true);command["Align Hand"]=()=>RecenterCurrent(false,true);command["Flip Fingers"]=()=>CorrectHandAlignment(0);command["Flip Palm"]=()=>CorrectHandAlignment(1);command["Swap Thumb Side"]=()=>CorrectHandAlignment(2);command["Select"]=Navigate;command["Editable Surface"]=OpenEditable;command["Select Area"]=()=>{ShowTool(tab);tools.SelectedItem="Select";};
  foreach(UIElement child in root.Children)if(child is Menu menu){foreach(var item in menu.Items)if(item is MenuItem toolsMenu&&Equals(toolsMenu.Header,"Tools")){toolsMenu.Items.Clear();void Add(ItemCollection target,string name,Action action){var entry=new MenuItem{Header=name};entry.Click+=(o,e)=>action();target.Add(entry);}
  void Group(string name,Action open,Action<ItemCollection> children){var entry=new MenuItem{Header=name};Add(entry.Items,"Open tool",open);children(entry.Items);toolsMenu.Items.Add(entry);}
  Add(toolsMenu.Items,"Open Scan",command["Open Scan"]);Add(toolsMenu.Items,"Select",Navigate);
  Group("Clean Scan",command["Clean Scan"],items=>{foreach(string name in tools.Items)Add(items,name,command[name]);Add(items,"Clear Selection",DeleteClean);Add(items,"Undo",command["Undo"]);Add(items,"Redo",command["Redo"]);});
  Add(toolsMenu.Items,"Editable Surface",command["Editable Surface"]);
- Group("Alignment",RecenterCurrent,items=>{Add(items,"Align Scan",command["Align Scan"]);Add(items,"Align Head and Neck",command["Align Head and Neck"]);Add(items,"Align Hand",command["Align Hand"]);Add(items,"Flip Fingers",command["Flip Fingers"]);Add(items,"Flip Palm",command["Flip Palm"]);Add(items,"Swap Thumb Side",command["Swap Thumb Side"]);});
+ Group("Alignment",RecenterCurrent,items=>{Add(items,"Align Scan",command["Align Scan"]);Add(items,"Flip Superior / Inferior",FlipBodySuperior);Add(items,"Align Head and Neck",command["Align Head and Neck"]);Add(items,"Align Hand",command["Align Hand"]);Add(items,"Flip Fingers",command["Flip Fingers"]);Add(items,"Flip Palm",command["Flip Palm"]);Add(items,"Swap Thumb Side",command["Swap Thumb Side"]);});
  Group("Display",()=>{},items=>{foreach(string mode in new[]{"High Detail","Shaded","Mesh","Rendered","Point Cloud","Original Scan Color"})Add(items,mode,command[mode]);});break;}break;}
  for(int idx=0;idx<root.Children.Count;idx++)if(root.Children[idx] is TextBox old){
  var commandRow=new DockPanel{Margin=old.Margin,Background=Brushes.White};DockPanel.SetDock(commandRow,Dock.Top);
@@ -255,12 +255,20 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  }
 
  bool creatingEditableSurface,editableWorkspace,editableRegionMode;
+ void SelectWholeEditableScan(){
+ if(!editableWorkspace||editableRegionMode||creatingEditableSurface)return;
+ if(activeMesh==null||activeMesh.TriangleIndices.Count==0){Status.Text="Select a triangulated scan first";return;}
+ if(Layers.SelectedItem is not DockPanel row||row.Children[0] is not System.Windows.Controls.Primitives.ToggleButton eye||eye.IsChecked!=true){Status.Text="Select a visible scan layer first";return;}
+ if(selectingClean||deletingClean){Status.Text="Finish the current operation first";return;}
+ selected.Clear();for(int i=0;i<activeMesh.Positions.Count;i++)selected.Add(i);
+ PreviewClean();
+ }
  DockPanel lastEditableSource,lastEditableCreated;
  async void CreateEditableSurface(){
  if(activeMesh==null||activeMesh.TriangleIndices.Count==0){Status.Text="Select a triangulated scan first";return;}
  if(selectingClean||deletingClean){Status.Text="Finish scan cleaning first";return;}
  if(creatingEditableSurface){Status.Text="Editable Surface is already being prepared";return;}
- if(editableRegionMode&&selected.Count==0){Status.Text="Select a region before creating a surface";return;}
+ if(selected.Count==0){Status.Text=editableRegionMode?"Select a region before creating a surface":"Click Select Entire Scan or click the visible scan first";return;}
  creatingEditableSurface=true;
  try{
  var original=activeMesh;var source=original.IsFrozen?original:original.Clone();if(!source.IsFrozen)source.Freeze();
@@ -451,37 +459,44 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  if(activeMesh==null||scanVisuals[0]==null)return;
  ClearClean();var before=(baseAlignment,orientation,upperLimbCandidate,anatomicalLateralSign,anatomicalWarning);
  var oldTransform=scanVisuals[0].Transform;
- var oldPerspective=ports[0].Camera is PerspectiveCamera previous?(PerspectiveCamera)previous.Clone():null;
  var oldCameras=new Camera[4];var oldDirections=(Vector3D[])directions.Clone();var oldLabels=new string[4];for(int i=0;i<4;i++){oldCameras[i]=(Camera)ports[i].Camera.Clone();oldLabels[i]=viewLabels[i].Text;}
  orientation=Quaternion.Identity;AutoAlign(activeMesh,headOnly,handOnly);
  if(handOnly&&!upperLimbCandidate){(baseAlignment,orientation,upperLimbCandidate,anatomicalLateralSign,anatomicalWarning)=before;Status.Text="Hand not confidently detected; original alignment retained";return;}
  ApplyOrientation();
  bool handAligned=upperLimbCandidate;
- if(handAligned)ResetHandCameras();
+ if(handAligned)ResetHandCameras();else ResetBodyCameras();
  var newCameras=new Camera[4];var newDirections=(Vector3D[])directions.Clone();var newLabels=new string[4];for(int i=0;i<4;i++){newCameras[i]=(Camera)ports[i].Camera.Clone();newLabels[i]=viewLabels[i].Text;}
- bool torsoAligned=anatomicalWarning.StartsWith("Experimental torso alignment:",StringComparison.Ordinal);
- PerspectiveCamera newPerspective=null;
- if(torsoAligned&&ports[0].Camera is PerspectiveCamera perspective){
-  newPerspective=(PerspectiveCamera)perspective.Clone();
-  var dir=new Vector3D(1,-1,.65);dir.Normalize();
-  var distance=Math.Max(1,perspective.LookDirection.Length);
-  newPerspective.Position=scanCenter+dir*distance;
-  newPerspective.LookDirection=scanCenter-newPerspective.Position;
-  newPerspective.UpDirection=new Vector3D(0,0,1);
- }
  var after=(baseAlignment,orientation,upperLimbCandidate,anatomicalLateralSign,anatomicalWarning);
  var newTransform=scanVisuals[0].Transform;
  void Restore(bool redo){
  (baseAlignment,orientation,upperLimbCandidate,anatomicalLateralSign,anatomicalWarning)=redo?after:before;
  foreach(var v in scanVisuals)if(v!=null)v.Transform=redo?newTransform:oldTransform;
  foreach(var pair in otherLayerVisuals)foreach(var v in pair.Value)v.Transform=redo?newTransform:oldTransform;
- if(handAligned){for(int i=0;i<4;i++){ports[i].Camera=(Camera)(redo?newCameras[i]:oldCameras[i]).Clone();directions[i]=(redo?newDirections:oldDirections)[i];viewLabels[i].Text=(redo?newLabels:oldLabels)[i];}}
- else{if(torsoAligned&&oldPerspective!=null&&newPerspective!=null)ports[0].Camera=(PerspectiveCamera)(redo?newPerspective:oldPerspective).Clone();SetView(3,"Lateral");}
- UpdateGrids();if(redo&&handAligned)Status.Text=anatomicalWarning;
+ for(int i=0;i<4;i++){ports[i].Camera=(Camera)(redo?newCameras[i]:oldCameras[i]).Clone();directions[i]=(redo?newDirections:oldDirections)[i];viewLabels[i].Text=(redo?newLabels:oldLabels)[i];}
+ UpdateGrids();if(redo&&!string.IsNullOrEmpty(anatomicalWarning))Status.Text=anatomicalWarning;
  }
  Restore(true);editHistory.Record(()=>Restore(false),()=>Restore(true));
  }
 
+ // Body cameras share world Z as superior and are reset together after alignment.
+ void ResetBodyCameras(){
+ var bounds=Rect3D.Empty;var transform=scanVisuals[0].Transform;foreach(var p in activeMesh.Positions)bounds.Union(transform.Transform(p));
+ double span=Math.Max(1,Math.Max(bounds.SizeX,Math.Max(bounds.SizeY,bounds.SizeZ)));
+ directions[0]=new Vector3D(1,-1,.65);directions[1]=new Vector3D(0,0,1);directions[2]=new Vector3D(0,-1,0);directions[3]=new Vector3D(anatomicalLateralSign==0?1:anatomicalLateralSign,0,0);
+ string[] labels={"Perspective","Top","Front","Lateral"};
+ for(int i=0;i<4;i++){
+ viewLabels[i].Text=labels[i];var dir=directions[i];dir.Normalize();var position=scanCenter+dir*span*3;
+ var up=ViewUp(i);
+ if(i==0)ports[i].Camera=new PerspectiveCamera(position,scanCenter-position,up,45);
+ else{double aspect=Math.Max(1,ports[i].ActualWidth/Math.Max(1,ports[i].ActualHeight));ports[i].Camera=new OrthographicCamera(position,scanCenter-position,up,span*1.6*aspect);}
+ }
+ }
+ void FlipBodySuperior(){
+ if(activeMesh==null||upperLimbCandidate){Status.Text="Load a body scan first; use Flip Fingers for hands";return;}
+ var before=baseAlignment;var prior=orientation;var after=baseAlignment;after.Rotate(orientation);after.Rotate(new Quaternion(new Vector3D(0,1,0),180));
+ void Apply(Matrix3D matrix,Quaternion rotation){baseAlignment=matrix;orientation=rotation;ApplyOrientation();ResetBodyCameras();UpdateGrids();Status.Text="Superior direction manually corrected; verify all views";}
+ Apply(after,Quaternion.Identity);editHistory.Record(()=>Apply(before,prior),()=>Apply(after,Quaternion.Identity));
+ }
  // Hand camera convention: whole scan centered in XY; lowest proximal extent at Z=0.
  void ResetHandCameras(){
  var b=Rect3D.Empty;var t=scanVisuals[0].Transform;foreach(var p in activeMesh.Positions)b.Union(t.Transform(p));
@@ -870,10 +885,10 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  return HitTestResultBehavior.Continue;
  },new PointHitTestParameters(point));
  if(target==null)return;
- Layers.SelectedItem=target;Status.Text="Surface selected";
+ Layers.SelectedItem=target;if(editableWorkspace&&!editableRegionMode){SelectWholeEditableScan();return;}Status.Text="Surface selected";
  }
  void SyncLayerSelection(){if(syncingLayers)return;syncingLayers=true;try{foreach(var item in Layers.Items)if(item is DockPanel row&&row.Tag is ValueTuple<MeshGeometry3D,Color?[]> state&&ReferenceEquals(state.Item1,activeMesh)){Layers.SelectedItem=row;break;}}finally{syncingLayers=false;}}
- void SelectLayer(){if(syncingLayers||Layers.SelectedItem is not DockPanel row||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> state)return;previewRevision++;ResetCleanGuides();selected.Clear();repairCandidate=null;repairSource=null;activeMesh=state.Item1;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(state.Item2);Properties.Text=activeMesh.TriangleIndices.Count==0?activeMesh.Positions.Count.ToString("N0")+" points":(activeMesh.TriangleIndices.Count/3).ToString("N0")+" triangles";RefreshDisplay();Status.Text="Layer selected";}
+ void SelectLayer(){if(syncingLayers||Layers.SelectedItem is not DockPanel row||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> state)return;previewRevision++;ResetCleanGuides();selected.Clear();repairCandidate=null;repairSource=null;activeMesh=state.Item1;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(state.Item2);Properties.Text=activeMesh.TriangleIndices.Count==0?activeMesh.Positions.Count.ToString("N0")+" points":(activeMesh.TriangleIndices.Count/3).ToString("N0")+" triangles";RefreshDisplay();Status.Text="Layer selected";if(editableWorkspace&&!editableRegionMode&&!creatingEditableSurface)SelectWholeEditableScan();}
  void AddLayerRow(string name,bool independent=false){
  if(!independent)foreach(var item in Layers.Items)if(item is DockPanel previous&&previous.Tag is not SavedCurveLayer&&previous.Children[0] is System.Windows.Controls.Primitives.ToggleButton oldEye)oldEye.IsChecked=false;
  var row=new DockPanel{LastChildFill=true,Margin=new Thickness(2),Tag=(activeMesh,ScanReader.Colors.ToArray())};
@@ -882,7 +897,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  eye.Checked+=(s,e)=>{glyph.Opacity=1;RefreshDisplay();};eye.Unchecked+=(s,e)=>{glyph.Opacity=.3;if(ReferenceEquals(Layers.SelectedItem,row)){previewRevision++;ResetCleanGuides();selected.Clear();repairCandidate=null;repairSource=null;}RefreshDisplay();};
  DockPanel.SetDock(eye,Dock.Left);row.Children.Add(eye);row.Children.Add(new TextBlock{Text=name,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis});Layers.Items.Add(row);SyncLayerSelection();RefreshDisplay();
  }
- void OpenScan(object s,RoutedEventArgs e){var d=new Microsoft.Win32.OpenFileDialog{Filter="Scan files (*.stl;*.obj;*.ply)|*.stl;*.obj;*.ply|STL|*.stl|OBJ|*.obj|PLY|*.ply"};if(d.ShowDialog()!=true)return;try{var mesh=ScanReader.Load(d.FileName); uint n=(uint)(mesh.TriangleIndices.Count/3); if(mesh.Positions.Count==0)throw new InvalidDataException("Scan contains no points.");mesh.Freeze();ClearClean();editHistory.Clear();ResetSurfaceCurve();activeMesh=mesh;displayMode="High Detail";ModePicker.SelectedIndex=0;var b=mesh.Bounds;var c=new Point3D(b.X+b.SizeX/2,b.Y+b.SizeY/2,b.Z+b.SizeZ/2);double size=Math.Max(1,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ)));baseAlignment=Matrix3D.Identity;orientation=Quaternion.Identity;scanLoaded=true;var mat=new DiffuseMaterial(scanBrush);var model=new GeometryModel3D(mesh,mat){BackMaterial=mat};model.Freeze();ResetViewDirections();for(int i=0;i<4;i++){var dir=directions[i];dir.Normalize();var up=ViewUp(i);var pos=scanCenter+dir*size*3;ports[i].Camera=i==0?new PerspectiveCamera(pos,scanCenter-pos,up,45):new OrthographicCamera(pos,scanCenter-pos,up,size*2);ports[i].Children.Clear();ports[i].Children.Add(new ModelVisual3D{Content=new AmbientLight(Color.FromRgb(85,85,85))});foreach(var lightDir in new Vector3D[]{new(1,0,0),new(-1,0,0),new(0,1,0),new(0,-1,0),new(0,0,1),new(0,0,-1)}) ports[i].Children.Add(new ModelVisual3D{Content=new DirectionalLight(Color.FromRgb(105,105,105),lightDir)});scanVisuals[i]=new ModelVisual3D{Content=model};ports[i].Children.Add(scanVisuals[i]);}ClearSavedCurves();Layers.Items.Clear();solidParts.Clear();cleanLayerNumber=0;repairLayerNumber=0;AddLayerRow(Path.GetFileName(d.FileName));Properties.Text=n==0?$"{mesh.Positions.Count:N0} points":$"{n:N0} triangles";upperLimbCandidate=false;anatomicalLateralSign=0;anatomicalWarning="";ApplyOrientation();RefreshDisplay();UpdateGrids();Status.Text="Scan loaded without rotation | Clean then Recenter";}catch(Exception ex){MessageBox.Show(ex.Message);}}
+ void OpenScan(object s,RoutedEventArgs e){var d=new Microsoft.Win32.OpenFileDialog{Filter="Scan files (*.stl;*.obj;*.ply)|*.stl;*.obj;*.ply|STL|*.stl|OBJ|*.obj|PLY|*.ply"};if(d.ShowDialog()!=true)return;try{var mesh=ScanReader.Load(d.FileName); uint n=(uint)(mesh.TriangleIndices.Count/3); if(mesh.Positions.Count==0)throw new InvalidDataException("Scan contains no points.");mesh.Freeze();ClearClean();editHistory.Clear();ResetSurfaceCurve();activeMesh=mesh;displayMode="High Detail";ModePicker.SelectedIndex=0;var b=mesh.Bounds;var c=new Point3D(b.X+b.SizeX/2,b.Y+b.SizeY/2,b.Z+b.SizeZ/2);double size=Math.Max(1,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ)));baseAlignment=Matrix3D.Identity;orientation=Quaternion.Identity;scanLoaded=true;var mat=new DiffuseMaterial(scanBrush);var model=new GeometryModel3D(mesh,mat){BackMaterial=mat};model.Freeze();ResetViewDirections();for(int i=0;i<4;i++){var dir=directions[i];dir.Normalize();var up=ViewUp(i);var pos=scanCenter+dir*size*3;ports[i].Camera=i==0?new PerspectiveCamera(pos,scanCenter-pos,up,45):new OrthographicCamera(pos,scanCenter-pos,up,size*1.6*Math.Max(1,ports[i].ActualWidth/Math.Max(1,ports[i].ActualHeight)));ports[i].Children.Clear();ports[i].Children.Add(new ModelVisual3D{Content=new AmbientLight(Color.FromRgb(85,85,85))});foreach(var lightDir in new Vector3D[]{new(1,0,0),new(-1,0,0),new(0,1,0),new(0,-1,0),new(0,0,1),new(0,0,-1)}) ports[i].Children.Add(new ModelVisual3D{Content=new DirectionalLight(Color.FromRgb(105,105,105),lightDir)});scanVisuals[i]=new ModelVisual3D{Content=model};ports[i].Children.Add(scanVisuals[i]);}ClearSavedCurves();Layers.Items.Clear();solidParts.Clear();cleanLayerNumber=0;repairLayerNumber=0;AddLayerRow(Path.GetFileName(d.FileName));Properties.Text=n==0?$"{mesh.Positions.Count:N0} points":$"{n:N0} triangles";upperLimbCandidate=false;anatomicalLateralSign=0;anatomicalWarning="";ApplyOrientation();RefreshDisplay();UpdateGrids();Status.Text="Scan loaded without rotation | Clean then Recenter";}catch(Exception ex){MessageBox.Show(ex.Message);}}
 void Theme(object s,RoutedEventArgs e){
 var item=(MenuItem)s;string name=(string)item.Header;
 var color=(Color)ColorConverter.ConvertFromString(name switch{"Cream"=>"#E8D9BF","White"=>"#F8F4EA","Gray"=>"#999DA5","Black"=>"#17191F","Blue"=>"#0053B3","Deep Blue"=>"#0053B3","Turquoise Blue"=>"#19B9D1","Pistachio Green"=>"#A9C66B","Olive Green"=>"#646B36","Purple"=>"#9562B7",_=>"#E8D9BF"});
@@ -1073,16 +1088,11 @@ lo=Quant(Heights(),.01);hi=Quant(Heights(),.99);
 front=Vector3D.CrossProduct(side,up);front.Normalize();
 double Profile(double low,double high){var values=new System.Collections.Generic.List<double>();foreach(var d in samples){double h=(Vector3D.DotProduct(d,up)-lo)/(hi-lo);if(h>=low&&h<=high)values.Add(Vector3D.DotProduct(d,front));}return values.Count>0?Quant(values.ToArray(),.5):0;}
 if(handOnly){TryHandAlignment(mesh,up,side,front,samples,lo,hi);return;}
-if(!headOnly){
-if(TryLongLegAlignment(up,side,samples,lo,hi))return;
-if(TryFootAlignment(up,side,front,samples,lo,hi))return;
-if(TryHandAlignment(mesh,up,side,front,samples,lo,hi))return;
-}
 // Head/neck: compare robust cross-sectional widths rather than point density.
 double SectionWidth(double low,double high,Vector3D axis){var values=new System.Collections.Generic.List<double>();foreach(var d in samples){double h=(Vector3D.DotProduct(d,up)-lo)/(hi-lo);if(h>=low&&h<=high)values.Add(Vector3D.DotProduct(d,axis));}return values.Count<20?0:Quant(values.ToArray(),.95)-Quant(values.ToArray(),.05);}
 double lower=SectionWidth(.05,.22,side)*SectionWidth(.05,.22,front),upper=SectionWidth(.78,.95,side)*SectionWidth(.78,.95,front);
 double middle=SectionWidth(.35,.65,side)*SectionWidth(.35,.65,front);
-// Recognize broad, sustained torso cross-sections; leave existing limb returns intact.
+// Recognize broad, sustained torso cross-sections before ambiguous limb heuristics.
 if(!headOnly){
  double spanTorso=hi-lo;
  double w=SectionWidth(.35,.65,side),d=SectionWidth(.35,.65,front);
@@ -1090,14 +1100,24 @@ if(!headOnly){
  double endA=SectionWidth(.12,.30,side)*SectionWidth(.12,.30,front);
  double endB=SectionWidth(.70,.88,side)*SectionWidth(.70,.88,front);
  if(spanTorso>=280&&wide>=spanTorso*.40&&deep>=spanTorso*.19&&wide>=deep*1.18&&middle>0&&Math.Min(endA,endB)>=middle*.48){
+  // Prefer tapered neck/head end over scanner coordinate sign. Cropped symmetric torsos remain ambiguous.
+  double lowWidth=SectionWidth(.02,.15,side),highWidth=SectionWidth(.85,.98,side);
+  double lowDepth=SectionWidth(.02,.15,front),highDepth=SectionWidth(.85,.98,front);
+  double lowArea=lowWidth*lowDepth,highArea=highWidth*highDepth;
+  if(lowArea>0&&highArea>0&&Math.Min(lowArea,highArea)<Math.Max(lowArea,highArea)*.78){if(lowArea<highArea)up=-up;}
+  else if(Vector3D.DotProduct(up,new Vector3D(0,0,1))<0)up=-up;
   if(d>w)side=front;
-  if(Vector3D.DotProduct(up,new Vector3D(0,0,1))<0)up=-up;
   front=Vector3D.CrossProduct(side,up);front.Normalize();
   if(Vector3D.DotProduct(front,new Vector3D(0,-1,0))<0){side=-side;front=-front;}
   baseAlignment=new Matrix3D(side.X,-front.X,up.X,0,side.Y,-front.Y,up.Y,0,side.Z,-front.Z,up.Z,0,0,0,0,1);
-  anatomicalWarning="Experimental torso alignment: verify anterior and superior direction.";
+  anatomicalWarning="Experimental torso alignment: verify anterior and superior direction; use Flip Superior / Inferior if needed.";
   Status.Text="Align Scan | torso alignment";return;
  }
+}
+if(!headOnly){
+if(TryLongLegAlignment(up,side,samples,lo,hi))return;
+if(TryFootAlignment(up,side,front,samples,lo,hi))return;
+if(TryHandAlignment(mesh,up,side,front,samples,lo,hi))return;
 }
 bool headCandidate=headOnly||(middle>0&&Math.Min(lower,upper)>0&&Math.Min(lower,upper)<Math.Max(lower,upper)*.65&&Math.Max(lower,upper)>middle*.45);
 if(headCandidate){
