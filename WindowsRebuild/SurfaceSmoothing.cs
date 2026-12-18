@@ -100,7 +100,7 @@ internal static class SurfaceSmoothing {
  var weights=new double[p.Length];for(int i=0;i<p.Length;i++)weights[i]=Math.Clamp(influence?[i]??region?.Invoke(p[i])??1,0,1);
  void Pass(double factor){
  var q=(Point3D[])p.Clone();
- for(int i=0;i<p.Length;i++){if(locked[i]||neighbors[i].Count==0)continue;
+ for(int i=0;i<p.Length;i++){if(locked[i]||weights[i]<=0||neighbors[i].Count==0)continue;
  var delta=new Vector3D();double sum=0;
  foreach(int j in neighbors[i]){var v=p[j]-p[i];double w=1/Math.Max(v.Length,1e-6);delta+=v*w;sum+=w;}
  delta/=sum;
@@ -109,7 +109,13 @@ internal static class SurfaceSmoothing {
  q[i]=p[i]+delta*(factor*weights[i]*local);
  }p=q;
  }
- if(strength>0)for(int i=0;i<(int)Math.Ceiling(strength/10);i++){Pass(.45*strength/100);Pass(-.47*strength/100);}
+ // Scale the last pair continuously. Retain a net smoothing step even at low strength.
+ double pairs=strength/12.5;
+ for(int i=0;i<pairs;i++){
+  double fraction=Math.Min(1,pairs-i);
+  Pass(.48*fraction);
+  Pass(-.26*fraction);
+ }
  var result=new MeshGeometry3D();foreach(var v in p)result.Positions.Add(v);foreach(int i in source.TriangleIndices)result.TriangleIndices.Add(i);foreach(var uv in source.TextureCoordinates)result.TextureCoordinates.Add(uv);return result;
  }
 }
