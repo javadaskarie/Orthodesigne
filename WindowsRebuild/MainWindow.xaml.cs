@@ -91,24 +91,27 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  }
  double gridStep=100; bool gridVisible=true, axesVisible=true;
  readonly ModelVisual3D[] grids=new ModelVisual3D[4];
+ const double OrthoGridScale=1.20;
  void SetupGridMenu(){
  var root=(DockPanel)Content; var menu=(Menu)root.Children[0]; var view=(MenuItem)menu.Items[1];
  var settings=new MenuItem{Header="Grid Settings"};view.Items.Add(settings);
  var sizes=new System.Collections.Generic.List<MenuItem>();
- foreach(double step in new double[]{1,10,100}){var item=new MenuItem{Header=step+" mm",IsCheckable=true,IsChecked=step==gridStep};sizes.Add(item);settings.Items.Add(item);item.Click+=(o,e)=>{gridStep=step;foreach(var choice in sizes)choice.IsChecked=choice==item;UpdateGrids();};}
+ foreach(double step in new double[]{1,10,100}){var item=new MenuItem{Header=$"Perspective {step:g} mm | Top / Front / Lateral {step*OrthoGridScale:g} mm",IsCheckable=true,IsChecked=step==gridStep};sizes.Add(item);settings.Items.Add(item);item.Click+=(o,e)=>{gridStep=step;foreach(var choice in sizes)choice.IsChecked=choice==item;UpdateGrids();};}
  settings.Items.Add(new Separator());
  var show=new MenuItem{Header="Show grid",IsCheckable=true,IsChecked=true};settings.Items.Add(show);show.Click+=(o,e)=>{gridVisible=show.IsChecked;UpdateGrids();};
  var axes=new MenuItem{Header="Show axes",IsCheckable=true,IsChecked=true};settings.Items.Add(axes);axes.Click+=(o,e)=>{axesVisible=axes.IsChecked;UpdateGrids();};
  }
  void UpdateGrids(){
- double extent=6000; if(activeMesh!=null){var b=activeMesh.Bounds;extent=Math.Max(extent,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ))*4);} int count=(int)Math.Clamp(Math.Ceiling(extent/gridStep),10,2000);double radius=count*gridStep;
+ double extent=6000; if(activeMesh!=null){var b=activeMesh.Bounds;extent=Math.Max(extent,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ))*4);}
  for(int i=0;i<4;i++){
+ double spacing=i==0?gridStep:gridStep*OrthoGridScale;
+ int count=(int)Math.Clamp(Math.Ceiling(extent/spacing),10,2000);double radius=count*spacing;
  var port=ports[i];if(grids[i]!=null)port.Children.Remove(grids[i]);
  var group=new Model3DGroup();var u=i==3?new Vector3D(0,1,0):new Vector3D(1,0,0);var v=i<2?new Vector3D(0,1,0):new Vector3D(0,0,1);
  void Lines(Brush brush, System.Collections.Generic.List<(Point3D,Point3D)> lines,double width){
  var mesh=new MeshGeometry3D();foreach(var (a,b) in lines){var d=b-a;d.Normalize();var normal=Vector3D.CrossProduct(u,v);var w=Vector3D.CrossProduct(normal,d)*width;int n=mesh.Positions.Count;mesh.Positions.Add(a-w);mesh.Positions.Add(b-w);mesh.Positions.Add(b+w);mesh.Positions.Add(a+w);foreach(int k in new[]{0,1,2,0,2,3})mesh.TriangleIndices.Add(n+k);}
  var mat=new EmissiveMaterial(brush);group.Children.Add(new GeometryModel3D(mesh,mat){BackMaterial=mat});}
- if(gridVisible){var lines=new System.Collections.Generic.List<(Point3D,Point3D)>();for(int j=-count;j<=count;j++){if(j==0&&axesVisible)continue;double t=j*gridStep;lines.Add((scanCenter+u*t-v*radius,scanCenter+u*t+v*radius));lines.Add((scanCenter+v*t-u*radius,scanCenter+v*t+u*radius));}var bg=((DockPanel)Views.Children[i]).Background; Color color=bg is SolidColorBrush sb?sb.Color:bg is GradientBrush gb && gb.GradientStops.Count>0?gb.GradientStops[gb.GradientStops.Count/2].Color:Colors.White; Lines(.2126*color.R+.7152*color.G+.0722*color.B<140?Brushes.White:Brushes.Black,lines,gridStep*.012);}
+ if(gridVisible){var lines=new System.Collections.Generic.List<(Point3D,Point3D)>();for(int j=-count;j<=count;j++){if(j==0&&axesVisible)continue;double t=j*spacing;lines.Add((scanCenter+u*t-v*radius,scanCenter+u*t+v*radius));lines.Add((scanCenter+v*t-u*radius,scanCenter+v*t+u*radius));}var bg=((DockPanel)Views.Children[i]).Background; Color color=bg is SolidColorBrush sb?sb.Color:bg is GradientBrush gb && gb.GradientStops.Count>0?gb.GradientStops[gb.GradientStops.Count/2].Color:Colors.White; Lines(.2126*color.R+.7152*color.G+.0722*color.B<140?Brushes.White:Brushes.Black,lines,gridStep*.012);}
  if(axesVisible){Lines(i==3?Brushes.Green:Brushes.Red,new(){(scanCenter-u*radius,scanCenter+u*radius)},gridStep*.035);Lines(i<2?Brushes.Green:Brushes.DodgerBlue,new(){(scanCenter-v*radius,scanCenter+v*radius)},gridStep*.035);}
  group.Freeze();grids[i]=new ModelVisual3D{Content=group};port.Children.Insert(0,grids[i]);
  }
@@ -1320,7 +1323,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  eye.Checked+=(s,e)=>{glyph.Opacity=1;RefreshDisplay();};eye.Unchecked+=(s,e)=>{glyph.Opacity=.3;if(ReferenceEquals(Layers.SelectedItem,row)){previewRevision++;ResetCleanGuides();selected.Clear();repairCandidate=null;repairSource=null;}RefreshDisplay();};
  DockPanel.SetDock(eye,Dock.Left);row.Children.Add(eye);row.Children.Add(new TextBlock{Text=name,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis});if(editableSurface)editableSurfaceLayers.Add(row);Layers.Items.Add(row);SyncLayerSelection();RefreshDisplay();
  }
- void OpenScan(object s,RoutedEventArgs e){var d=new Microsoft.Win32.OpenFileDialog{Filter="Scan files (*.stl;*.obj;*.ply)|*.stl;*.obj;*.ply|STL|*.stl|OBJ|*.obj|PLY|*.ply"};if(d.ShowDialog()!=true)return;try{var mesh=ScanReader.Load(d.FileName); uint n=(uint)(mesh.TriangleIndices.Count/3); if(mesh.Positions.Count==0)throw new InvalidDataException("Scan contains no points.");mesh.Freeze();ClearClean();editHistory.Clear();ResetSurfaceCurve();activeMesh=mesh;displayMode="High Detail";ModePicker.SelectedIndex=0;var b=mesh.Bounds;var c=new Point3D(b.X+b.SizeX/2,b.Y+b.SizeY/2,b.Z+b.SizeZ/2);double size=Math.Max(1,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ)));baseAlignment=Matrix3D.Identity;orientation=Quaternion.Identity;scanLoaded=true;var mat=new DiffuseMaterial(scanBrush);var model=new GeometryModel3D(mesh,mat){BackMaterial=mat};model.Freeze();ResetViewDirections();for(int i=0;i<4;i++){var dir=directions[i];dir.Normalize();var up=ViewUp(i);var pos=scanCenter+dir*size*3;ports[i].Camera=i==0?new PerspectiveCamera(pos,scanCenter-pos,up,45):new OrthographicCamera(pos,scanCenter-pos,up,size*1.6*Math.Max(1,ports[i].ActualWidth/Math.Max(1,ports[i].ActualHeight)));ports[i].Children.Clear();ports[i].Children.Add(new ModelVisual3D{Content=new AmbientLight(Color.FromRgb(85,85,85))});foreach(var lightDir in new Vector3D[]{new(1,0,0),new(-1,0,0),new(0,1,0),new(0,-1,0),new(0,0,1),new(0,0,-1)}) ports[i].Children.Add(new ModelVisual3D{Content=new DirectionalLight(Color.FromRgb(105,105,105),lightDir)});scanVisuals[i]=new ModelVisual3D{Content=model};ports[i].Children.Add(scanVisuals[i]);}ClearSavedCurves();Layers.Items.Clear();editableSurfaceLayers.Clear();solidParts.Clear();cleanLayerNumber=0;repairLayerNumber=0;AddLayerRow(Path.GetFileName(d.FileName));Properties.Text=n==0?$"{mesh.Positions.Count:N0} points":$"{n:N0} triangles";upperLimbCandidate=false;anatomicalLateralSign=0;anatomicalWarning="";AutoAlign(mesh);ApplyOrientation();if(upperLimbCandidate)ResetHandCameras();else ResetBodyCameras();RefreshDisplay();UpdateGrids();Status.Text="Scan automatically aligned";}catch(Exception ex){MessageBox.Show(ex.Message);}}
+ void OpenScan(object s,RoutedEventArgs e){var d=new Microsoft.Win32.OpenFileDialog{Filter="Scan files (*.stl;*.obj;*.ply)|*.stl;*.obj;*.ply|STL|*.stl|OBJ|*.obj|PLY|*.ply"};if(d.ShowDialog()!=true)return;try{var mesh=ScanReader.Load(d.FileName); uint n=(uint)(mesh.TriangleIndices.Count/3); if(mesh.Positions.Count==0)throw new InvalidDataException("Scan contains no points.");mesh.Freeze();ClearClean();editHistory.Clear();ResetSurfaceCurve();activeMesh=mesh;displayMode="High Detail";ModePicker.SelectedIndex=0;var b=mesh.Bounds;var c=new Point3D(b.X+b.SizeX/2,b.Y+b.SizeY/2,b.Z+b.SizeZ/2);double size=Math.Max(1,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ)));baseAlignment=Matrix3D.Identity;orientation=Quaternion.Identity;scanLoaded=true;var mat=new DiffuseMaterial(scanBrush);var model=new GeometryModel3D(mesh,mat){BackMaterial=mat};model.Freeze();ResetViewDirections();for(int i=0;i<4;i++){var dir=directions[i];dir.Normalize();var up=ViewUp(i);var pos=scanCenter+dir*size*3;ports[i].Camera=i==0?new PerspectiveCamera(pos,scanCenter-pos,up,45):new OrthographicCamera(pos,scanCenter-pos,up,size*1.6*Math.Max(1,ports[i].ActualWidth/Math.Max(1,ports[i].ActualHeight)));ports[i].Children.Clear();ports[i].Children.Add(new ModelVisual3D{Content=new AmbientLight(Color.FromRgb(85,85,85))});foreach(var lightDir in new Vector3D[]{new(1,0,0),new(-1,0,0),new(0,1,0),new(0,-1,0),new(0,0,1),new(0,0,-1)}) ports[i].Children.Add(new ModelVisual3D{Content=new DirectionalLight(Color.FromRgb(105,105,105),lightDir)});scanVisuals[i]=new ModelVisual3D{Content=model};ports[i].Children.Add(scanVisuals[i]);}ClearSavedCurves();Layers.Items.Clear();editableSurfaceLayers.Clear();solidParts.Clear();cleanLayerNumber=0;repairLayerNumber=0;AddLayerRow(Path.GetFileName(d.FileName));Properties.Text=n==0?$"{mesh.Positions.Count:N0} points":$"{n:N0} triangles";upperLimbCandidate=false;anatomicalLateralSign=0;anatomicalWarning="";AutoAlign(mesh);ApplyOrientation();if(upperLimbCandidate)ResetHandCameras();else ResetBodyCameras();RefreshDisplay();UpdateGrids();Status.Text=string.IsNullOrEmpty(anatomicalWarning)?"Scan automatically aligned":anatomicalWarning;}catch(Exception ex){MessageBox.Show(ex.Message);}}
 void Theme(object s,RoutedEventArgs e){
 var item=(MenuItem)s;string name=(string)item.Header;
 var color=(Color)ColorConverter.ConvertFromString(name switch{"Cream"=>"#E8D9BF","White"=>"#F8F4EA","Gray"=>"#999DA5","Black"=>"#17191F","Blue"=>"#0053B3","Deep Blue"=>"#0053B3","Turquoise Blue"=>"#19B9D1","Pistachio Green"=>"#A9C66B","Olive Green"=>"#646B36","Purple"=>"#9562B7",_=>"#E8D9BF"});
@@ -1347,7 +1350,7 @@ break;
 // Experimental conservative hand candidate detection; never mirror source geometry.
 bool upperLimbCandidate;
 int anatomicalLateralSign;
-bool TryHandAlignment(MeshGeometry3D mesh, Vector3D up, Vector3D side, Vector3D front, System.Collections.Generic.List<Vector3D> samples, double lo, double hi){
+bool TryHandAlignment(MeshGeometry3D mesh, Vector3D up, Vector3D side, Vector3D front, System.Collections.Generic.List<Vector3D> samples, double lo, double hi,bool requireDigits=false){
  double total=hi-lo;
  if(total<55)return false;
  // Evaluate both ends and multiple physical hand lengths. The palm window must not
@@ -1355,6 +1358,7 @@ bool TryHandAlignment(MeshGeometry3D mesh, Vector3D up, Vector3D side, Vector3D 
  double Q(System.Collections.Generic.List<double> v,double f){v.Sort();return v[(int)(f*(v.Count-1))];}
  double best=double.NegativeInfinity;var endScores=new[]{double.NegativeInfinity,double.NegativeInfinity};int bestSign=0;
  Matrix3D bestMatrix=Matrix3D.Identity;int bestLateral=0;bool uncertain=true;
+ bool bestDigits=false;
  var lengths=new System.Collections.Generic.HashSet<double>();
  foreach(double l in new[]{70.0,85,100,120,140,160,180,200,225,250,280})if(l<=total*1.02)lengths.Add(l);
  if(total<=300)lengths.Add(total);
@@ -1420,10 +1424,34 @@ bool TryHandAlignment(MeshGeometry3D mesh, Vector3D up, Vector3D side, Vector3D 
  if(wristRatio<.8)score-=1.2;
  if(tipWidth>w*.95)score-=.8;
  if(Math.Abs(radial)<w*.035)score-=.35;
+ // Require repeated gaps between populated finger sections, not just a wide palm.
+ int splitBands=0;
+ for(int band=0;band<5;band++){
+  double start=length*(.045+.05*band);
+  var xs=new System.Collections.Generic.List<double>();
+  foreach(var sample in samples){
+   double distance=D(sample);
+   if(distance>=start&&distance<start+length*.045)xs.Add(Vector3D.DotProduct(sample,xAxis));
+  }
+  if(xs.Count<32)continue;
+  xs.Sort();int clusters=0,first=0;
+  for(int k=1;k<=xs.Count;k++){
+   if(k<xs.Count&&xs[k]-xs[k-1]<Math.Max(1.3,w*.036))continue;
+   if(k-first>=5&&xs[k-1]-xs[first]>=w*.055)clusters++;
+   first=k;
+  }
+  if(clusters>=3&&clusters<=5)splitBands++;
+ }
+ bool digits=splitBands>=2&&w<=145&&w/depth>1.6;
+ if(requireDigits&&!digits)continue;
+ score+=splitBands*.75;
+ double tipDepth=Width(.045,.24,face);
+ if(tipDepth>0)score+=1.6*Math.Clamp(1-tipDepth/depth,-.6,.65);
+ if(wristDepth>0&&tipDepth>0)score+=Math.Clamp((wristDepth-tipDepth)/depth,-.6,.6);
  if(polarity<0){face=-face;xAxis=-xAxis;radial=-radial;}
  if(score>endBest)endBest=score;
  if(score<=best)continue;
- best=score;bestSign=sign;bestLateral=radial>=0?1:-1;
+ best=score;bestSign=sign;bestLateral=radial>=0?1:-1;bestDigits=digits;
  bestMatrix=new Matrix3D(xAxis.X,-face.X,z.X,0,xAxis.Y,-face.Y,z.Y,0,xAxis.Z,-face.Z,z.Z,0,0,0,0,1);
  uncertain=Math.Abs(radial)<Math.Max(2,w*.04)||!reliablePalm;
  }
@@ -1431,7 +1459,7 @@ bool TryHandAlignment(MeshGeometry3D mesh, Vector3D up, Vector3D side, Vector3D 
  }
  if(best<1.55)return false;
  upperLimbCandidate=true;anatomicalLateralSign=bestLateral;baseAlignment=bestMatrix;
- anatomicalWarning=uncertain||best-endScores[1-bestSign]<.20?
+ anatomicalWarning=uncertain||!bestDigits||best-endScores[1-bestSign]<.20?
  "Hand/arm alignment uncertain: verify fingers, palm and thumb; use Alignment corrections.":
  "Experimental hand/arm alignment: verify distal direction, palm and thumb.";
  return true;
@@ -1534,10 +1562,10 @@ double Quant(double[] x,double f){Array.Sort(x);return x[(int)((x.Length-1)*f)];
 double[] Heights()=>samples.ConvertAll(d=>Vector3D.DotProduct(d,up)).ToArray();
 double lo=Quant(Heights(),.01),hi=Quant(Heights(),.99);
 if(hi-lo<1e-8){Status.Text="Auto Align unavailable";return;}
-double EndCount(bool upper){int count=0;foreach(var d in samples){double h=(Vector3D.DotProduct(d,up)-lo)/(hi-lo);if(upper?h>.85:h<.15)count++;}return count;}
-if(EndCount(true)<EndCount(false))up=-up;
-lo=Quant(Heights(),.01);hi=Quant(Heights(),.99);
-front=Vector3D.CrossProduct(side,up);front.Normalize();
+
+
+
+
 double Profile(double low,double high){var values=new System.Collections.Generic.List<double>();foreach(var d in samples){double h=(Vector3D.DotProduct(d,up)-lo)/(hi-lo);if(h>=low&&h<=high)values.Add(Vector3D.DotProduct(d,front));}return values.Count>0?Quant(values.ToArray(),.5):0;}
 if(handOnly){TryHandAlignment(mesh,up,side,front,samples,lo,hi);return;}
 // Head/neck: compare robust cross-sectional widths rather than point density.
@@ -1551,11 +1579,42 @@ double middle=SectionWidth(.35,.65,side)*SectionWidth(.35,.65,front);
  double wide=Math.Max(w,d),deep=Math.Min(w,d);
  double endA=SectionWidth(.12,.30,side)*SectionWidth(.12,.30,front);
  double endB=SectionWidth(.70,.88,side)*SectionWidth(.70,.88,front);
- if(headOnly||(spanTorso>=260&&wide>=spanTorso*.30&&deep>=spanTorso*.12&&wide>=deep*1.08&&middle>0&&Math.Max(endA,endB)>=middle*.45)){
+ if(headOnly||(spanTorso>=230&&wide>=120&&wide>=spanTorso*.30&&deep>=spanTorso*.12&&wide>=deep*1.08&&middle>0&&Math.Max(endA,endB)>=middle*.45)){
+  if(!headOnly&&wide<165&&TryHandAlignment(mesh,up,side,front,samples,lo,hi,true))return;
   // Prefer tapered neck/head end over scanner coordinate sign. Cropped symmetric torsos remain ambiguous.
   double lowWidth=SectionWidth(.02,.15,side),highWidth=SectionWidth(.85,.98,side);
   double lowDepth=SectionWidth(.02,.15,front),highDepth=SectionWidth(.85,.98,front);
   double lowArea=lowWidth*lowDepth,highArea=highWidth*highDepth;
+  // Test both directions against a neck followed by a sustained shoulder flare.
+  // A waist usually narrows much less and does not lead to a thin terminal section.
+  double NeckEvidence(bool highEnd){
+   var widths=new System.Collections.Generic.Dictionary<(int,Vector3D),double>();
+   double WidthAt(double f,Vector3D axis){
+    var key=((int)Math.Round(f*1000),axis);
+    if(!widths.TryGetValue(key,out double value))widths[key]=value=SectionWidth(highEnd?1-f-.055:f,highEnd?1-f:f+.055,axis);
+    return value;
+   }
+   double score=0;
+   for(int k=0;k<=15;k++){
+    double f=.005+.025*k;
+    double nw=WidthAt(f,side),nd=WidthAt(f,front);
+    if(nw<=0||nd<=0)continue;
+    for(int j=2;j<=5;j++){
+     double h=f+.045*j;
+     double sw=Math.Min(WidthAt(h,side),WidthAt(h+.045,side));
+     double sd=Math.Min(WidthAt(h,front),WidthAt(h+.045,front));
+     if(sw<=0||sd<=0)continue;
+     double neckWidth=w>=d?nw:nd,shoulderWidth=w>=d?sw:sd;
+     if(shoulderWidth<wide*.88||neckWidth>shoulderWidth*.75||nw*nd>sw*sd*.74)continue;
+     double tip=WidthAt(.025,w>=d?side:front);
+     if(tip<=0||tip>shoulderWidth*.85)continue;
+     score=Math.Max(score,1-neckWidth/shoulderWidth+.5*(1-nw*nd/(sw*sd))+.3*(1-tip/shoulderWidth));
+    }
+   }
+   return score;
+  }
+  double neckLow=NeckEvidence(false),neckHigh=NeckEvidence(true);
+  bool neckFound=Math.Max(neckLow,neckHigh)>.46&&Math.Abs(neckLow-neckHigh)>.11;
   double EndScore(bool highEnd){
    double W(double a,double b)=>SectionWidth(highEnd?1-b:a,highEnd?1-a:b,side);
    double D(double a,double b)=>SectionWidth(highEnd?1-b:a,highEnd?1-a:b,front);
@@ -1569,7 +1628,8 @@ double middle=SectionWidth(.35,.65,side)*SectionWidth(.35,.65,front);
    return score;
   }
   double lowScore=EndScore(false),highScore=EndScore(true);
-  if(Math.Abs(lowScore-highScore)>.12){if(lowScore>highScore)up=-up;}
+  if(neckFound){if(neckLow>neckHigh)up=-up;}
+  else if(Math.Abs(lowScore-highScore)>.30){if(lowScore>highScore)up=-up;}
   else if(lowArea>0&&highArea>0&&Math.Min(lowArea,highArea)<Math.Max(lowArea,highArea)*.78){if(lowArea<highArea)up=-up;}
   else if(Vector3D.DotProduct(up,new Vector3D(0,0,1))<0)up=-up;
   lo=Quant(Heights(),.01);hi=Quant(Heights(),.99);
@@ -1579,15 +1639,20 @@ double middle=SectionWidth(.35,.65,side)*SectionWidth(.35,.65,front);
   double protrusion=FaceProtrusion(front)-FaceProtrusion(-front);
   if(Math.Abs(protrusion)>spanTorso*.008?protrusion<0:Vector3D.DotProduct(front,new Vector3D(0,-1,0))<0){side=-side;front=-front;}
   baseAlignment=new Matrix3D(side.X,-front.X,up.X,0,side.Y,-front.Y,up.Y,0,side.Z,-front.Z,up.Z,0,0,0,0,1);
-  anatomicalWarning="Automatic torso alignment (estimated anatomical landmarks)";
+  anatomicalWarning=neckFound?"Torso | neck toward +Z | base at Z=0":"Torso | uncertain neck direction: verify +Z before use";
   Status.Text="Align Scan | torso alignment";return;
  }
 }
 if(!headOnly){
+if(hi-lo>380&&TryHandAlignment(mesh,up,side,front,samples,lo,hi,true))return;
 if(TryLongLegAlignment(up,side,samples,lo,hi))return;
 if(TryHandAlignment(mesh,up,side,front,samples,lo,hi))return;
 if(TryFootAlignment(up,side,front,samples,lo,hi))return;
 }
+double EndCount(bool upper){int count=0;foreach(var d in samples){double h=(Vector3D.DotProduct(d,up)-lo)/(hi-lo);if(upper?h>.85:h<.15)count++;}return count;}
+if(EndCount(true)<EndCount(false))up=-up;
+lo=Quant(Heights(),.01);hi=Quant(Heights(),.99);
+front=Vector3D.CrossProduct(side,up);front.Normalize();
 bool headCandidate=headOnly||(middle>0&&Math.Min(lower,upper)>0&&Math.Min(lower,upper)<Math.Max(lower,upper)*.65&&Math.Max(lower,upper)>middle*.45);
 if(headCandidate){
 if(lower>upper){up=-up;lo=Quant(Heights(),.01);hi=Quant(Heights(),.99);}
