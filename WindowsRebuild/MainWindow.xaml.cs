@@ -224,6 +224,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  SurfaceAction("Create Surface",()=>CreateEditableSurface());
  SurfaceAction("Smart Smooth - Auto Smooth",()=>ApplyAutoSurfaceSmooth());
  SurfaceAction("Smooth Brush",ConfigureSmoothBrush);
+ SurfaceAction("Rebuild Surface",RebuildEditableSurface);
 
 
 
@@ -976,6 +977,28 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  if(curvePicking){PickCurveVertex(view,point);if(polygonRegion&&curveClosed&&panelReference==null){try{CreateLivePanel();}catch(Exception ex){Status.Text=ex.Message;}}return;}
  var target=HitLayer(view,point);if(target==null)return;
  Layers.SelectedItem=target;Status.Text=editableSurfaceLayers.Contains(target)?"Editable surface selected":"Scan selected";
+ }
+ readonly System.Collections.Generic.Dictionary<DockPanel,QuadSubdivision> rebuiltCages=new();
+ async void RebuildEditableSurface(){
+ if(creatingEditableSurface||selectingClean||deletingClean)return;
+ if(Layers.SelectedItem is not DockPanel row||!editableSurfaceLayers.Contains(row)||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> state){Status.Text="Select an editable surface first";return;}
+ var source=state.Item1.IsFrozen?state.Item1:state.Item1.Clone();if(!source.IsFrozen)source.Freeze();
+ creatingEditableSurface=true;
+ try{
+ Status.Text="Rebuilding surface...";
+ var result=await System.Threading.Tasks.Task.Run(()=>{
+ var bounds=source.Bounds;double scale=Math.Max(bounds.SizeX,Math.Max(bounds.SizeY,bounds.SizeZ));
+ if(scale<=0)throw new InvalidOperationException("Empty surface bounds");
+ var seed=QuadCageSeed.Build(source,scale/2000,scale/500,scale/30);
+ var fit=QuadSurfaceFit.Fit(seed,source,5);
+ return (cage:fit.cage,mesh:fit.cage.Tessellate(1),rms:fit.rms,maximum:fit.maximum);
+ });
+ if(!Layers.Items.Contains(row)||!ReferenceEquals(Layers.SelectedItem,row)||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> current||!ReferenceEquals(current.Item1,state.Item1)){Status.Text="Rebuild canceled: surface changed";return;}
+ rebuiltCages.TryGetValue(row,out var previous);
+ void Set(MeshGeometry3D mesh,Color?[] colors,QuadSubdivision cage){if(cage==null)rebuiltCages.Remove(row);else rebuiltCages[row]=cage;row.Tag=(mesh,colors);if(ReferenceEquals(Layers.SelectedItem,row)){activeMesh=mesh;ClearClean();ResetSurfaceCurve();}RefreshDisplay();}
+ var colors=Array.Empty<Color?>();Set(result.mesh,colors,result.cage);editHistory.Record(()=>Set(state.Item1,state.Item2,previous),()=>Set(result.mesh,colors,result.cage));
+ Status.Text=$"Rebuild preview | RMS {result.rms:F3} mm | sampled max {result.maximum:F3} mm";
+ }catch(Exception ex){Status.Text="Rebuild failed: "+ex.Message;}finally{creatingEditableSurface=false;}
  }
  void ApplyAutoSurfaceSmooth(){
  if(creatingEditableSurface||selectingClean||deletingClean){Status.Text="Finish the current operation first";return;}
