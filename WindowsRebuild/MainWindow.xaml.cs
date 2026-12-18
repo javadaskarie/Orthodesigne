@@ -500,14 +500,23 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  // Hand camera convention: whole scan centered in XY; lowest proximal extent at Z=0.
  void ResetHandCameras(){
  var b=Rect3D.Empty;var t=scanVisuals[0].Transform;foreach(var p in activeMesh.Positions)b.Union(t.Transform(p));
- var target=new Point3D(0,0,b.Z+b.SizeZ/2);
+ var target=new Point3D(b.X+b.SizeX/2,b.Y+b.SizeY/2,b.Z+b.SizeZ/2);
  double span=Math.Max(1,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ)));
- directions[0]=new Vector3D(.75*anatomicalLateralSign,-1,.45);
+ // World Z is distal (fingers up); -Y is the palm; the side camera follows the thumb.
+ directions[0]=new Vector3D(.75*(anatomicalLateralSign==0?1:anatomicalLateralSign),-1,.35);
  directions[1]=new Vector3D(0,0,1);directions[2]=new Vector3D(0,-1,0);directions[3]=new Vector3D(anatomicalLateralSign==0?1:anatomicalLateralSign,0,0);
  string[] labels={"Perspective","Top","Front","Lateral"};
  for(int i=0;i<4;i++){viewLabels[i].Text=labels[i];var dir=directions[i];dir.Normalize();var up=ViewUp(i);var position=target+dir*(span*3);
- if(i==0)ports[i].Camera=new PerspectiveCamera(position,target-position,up,45);
- else{double aspect=Math.Max(.05,ports[i].ActualWidth/Math.Max(1,ports[i].ActualHeight));ports[i].Camera=new OrthographicCamera(position,target-position,up,span*1.25*Math.Max(1,aspect));}
+ // Fit the transformed hand/arm bounds in each camera without independently rotating the mesh.
+ double aspect=ports[i].ActualWidth>1&&ports[i].ActualHeight>1?ports[i].ActualWidth/ports[i].ActualHeight:1;
+ var right=Vector3D.CrossProduct(-dir,up);right.Normalize();
+ var screenUp=Vector3D.CrossProduct(right,-dir);screenUp.Normalize();
+ double Extent(Vector3D axis)=>Math.Abs(axis.X)*b.SizeX+Math.Abs(axis.Y)*b.SizeY+Math.Abs(axis.Z)*b.SizeZ;
+ double width=Math.Max(1,Math.Max(Extent(right),Extent(screenUp)*aspect))*1.25;
+ if(i==0){
+  double distance=Math.Max(span*1.5,width/(2*Math.Tan(Math.PI/8))+Extent(dir)/2);
+  position=target+dir*distance;ports[i].Camera=new PerspectiveCamera(position,target-position,up,45);
+ }else ports[i].Camera=new OrthographicCamera(position,target-position,up,width);
  }
  }
  void CorrectHandAlignment(int mode){
@@ -930,7 +939,7 @@ bool TryHandAlignment(MeshGeometry3D mesh, Vector3D up, Vector3D side, Vector3D 
  // Evaluate both ends and multiple physical hand lengths. The palm window must not
  // move into the forearm or upper arm merely because more of the limb was scanned.
  double Q(System.Collections.Generic.List<double> v,double f){v.Sort();return v[(int)(f*(v.Count-1))];}
- double best=double.NegativeInfinity,secondEnd=double.NegativeInfinity;int bestSign=0;
+ double best=double.NegativeInfinity;var endScores=new[]{double.NegativeInfinity,double.NegativeInfinity};int bestSign=0;
  Matrix3D bestMatrix=Matrix3D.Identity;int bestLateral=0;bool uncertain=true;
  var lengths=new System.Collections.Generic.HashSet<double>();
  foreach(double l in new[]{70.0,85,100,120,140,160,180,200,225,250,280})if(l<=total*1.02)lengths.Add(l);
@@ -959,13 +968,37 @@ bool TryHandAlignment(MeshGeometry3D mesh, Vector3D up, Vector3D side, Vector3D 
  foreach(var p in palm)if(Math.Abs(Vector3D.DotProduct(p-center,xAxis))<w*.22)relief.Add(Vector3D.DotProduct(p-center,face));
  if(thumb.Count<15||fingers.Count<15||relief.Count<15)continue;
  double low=Q(relief,.10),mid=Q(relief,.50),high=Q(relief,.90);
- double polarity=(high-mid)-(mid-low);
+ // Compare cross-palm concavity on both surfaces in several longitudinal bands.
+ // A single median or scan density can otherwise reverse palm and dorsum.
+ double shapePolarity=0;int usableBands=0;
+ for(int band=0;band<3;band++){
+  var leftBand=new System.Collections.Generic.List<double>();
+  var middleBand=new System.Collections.Generic.List<double>();
+  var rightBand=new System.Collections.Generic.List<double>();
+  double start=length*(.30+band*.095),stop=start+length*.095;
+  foreach(var p in palm){
+   double d=D(p);if(d<start||d>=stop)continue;
+   double x=Vector3D.DotProduct(p-center,xAxis)/w,y=Vector3D.DotProduct(p-center,face);
+   if(Math.Abs(x)<=.12)middleBand.Add(y);
+   else if(x>=-.40&&x<=-.20)leftBand.Add(y);
+   else if(x>=.20&&x<=.40)rightBand.Add(y);
+  }
+  if(leftBand.Count<6||middleBand.Count<6||rightBand.Count<6)continue;
+  double positive=(Q(leftBand,.85)+Q(rightBand,.85))*.5-Q(middleBand,.85);
+  double negative=Q(middleBand,.15)-(Q(leftBand,.15)+Q(rightBand,.15))*.5;
+  shapePolarity+=positive-negative;usableBands++;
+ }
+ if(usableBands>0)shapePolarity/=usableBands;
+ double skew=(high-mid)-(mid-low);
+ bool reliablePalm=usableBands>=2&&Math.Abs(shapePolarity)>=Math.Max(.5,depth*.04);
+ double polarity=reliablePalm?shapePolarity:skew;
  double radial=(Q(thumb,.95)-Q(fingers,.95))-(Q(fingers,.05)-Q(thumb,.05));
  // Penalize cylindrical arm ends and favor a flattened palm, narrower wrist,
  // and an asymmetric lateral thumb envelope. Missing wrist is allowed for short scans.
  double wristRatio=wrist>0?w/wrist:1.05;
  double score=Math.Min(3,w/depth)*.6+Math.Min(2,wristRatio)*.65+Math.Min(.5,Math.Abs(radial)/w)*2;
  if(wristDepth>0&&wrist>0)score+=Math.Min(.5,wristDepth/w)*.15;
+ if(reliablePalm)score+=.25;
  if(wristRatio<.8)score-=.7;
  if(Math.Abs(radial)<w*.035)score-=.35;
  if(polarity<0){face=-face;xAxis=-xAxis;radial=-radial;}
@@ -973,13 +1006,13 @@ bool TryHandAlignment(MeshGeometry3D mesh, Vector3D up, Vector3D side, Vector3D 
  if(score<=best)continue;
  best=score;bestSign=sign;bestLateral=radial>=0?1:-1;
  bestMatrix=new Matrix3D(xAxis.X,-face.X,z.X,0,xAxis.Y,-face.Y,z.Y,0,xAxis.Z,-face.Z,z.Z,0,0,0,0,1);
- uncertain=Math.Abs(radial)<Math.Max(2,w*.04)||Math.Abs(polarity)<Math.Max(.5,depth*.04);
+ uncertain=Math.Abs(radial)<Math.Max(2,w*.04)||!reliablePalm;
  }
- if(sign==0)secondEnd=endBest;else if(bestSign==0)secondEnd=endBest;
+ endScores[sign]=endBest;
  }
  if(best<1.55)return false;
  upperLimbCandidate=true;anatomicalLateralSign=bestLateral;baseAlignment=bestMatrix;
- anatomicalWarning=uncertain||best-secondEnd<.20?
+ anatomicalWarning=uncertain||best-endScores[1-bestSign]<.20?
  "Hand/arm alignment uncertain: verify fingers, palm and thumb; use Alignment corrections.":
  "Experimental hand/arm alignment: verify distal direction, palm and thumb.";
  return true;
