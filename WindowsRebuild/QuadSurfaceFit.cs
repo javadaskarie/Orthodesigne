@@ -4,6 +4,9 @@ namespace OrthoDesign;
 internal static class QuadSurfaceFit {
  internal static (QuadSubdivision cage,double rms,double maximum) Fit(QuadSubdivision seed,MeshGeometry3D reference,int iterations){
  if(iterations<0||iterations>30||reference.TriangleIndices.Count==0)throw new ArgumentException("Invalid fitting input.");
+ var index=new SurfaceTriangleIndex(reference);
+ Point3D Closest(Point3D q)=>index.Closest(q);
+ /* previous brute-force implementation
  Point3D Closest(Point3D q){
  var p=reference.Positions;var t=reference.TriangleIndices;double best=double.PositiveInfinity;Point3D result=q;
  void Test(Point3D v){double d=(v-q).LengthSquared;if(d<best){best=d;result=v;}}
@@ -13,6 +16,7 @@ internal static class QuadSurfaceFit {
  if(Vector3D.DotProduct(Vector3D.CrossProduct(b-a,f-a),n)>=0&&Vector3D.DotProduct(Vector3D.CrossProduct(c-b,f-b),n)>=0&&Vector3D.DotProduct(Vector3D.CrossProduct(a-c,f-c),n)>=0)Test(f);}
  return result;
  }
+ */
  (double rms,double max) Error(QuadSubdivision cage){var m=cage.Refine();double sum=0,max=0;foreach(var p in m.Points){double d=(Closest(p)-p).Length;sum+=d*d;max=Math.Max(max,d);}return (Math.Sqrt(sum/Math.Max(1,m.Points.Length)),max);}
  var current=seed;var error=Error(current);
  for(int i=0;i<iterations;i++){
