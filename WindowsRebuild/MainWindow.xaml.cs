@@ -223,6 +223,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  SurfaceAction("Select Entire Scan",()=>{SurfaceMode(false);SelectWholeEditableScan();});
  SurfaceAction("Create Surface",()=>CreateEditableSurface());
  SurfaceAction("Smart Smooth - Auto Smooth",()=>ApplyAutoSurfaceSmooth());
+ SurfaceAction("Smooth Brush",ConfigureSmoothBrush);
 
 
 
@@ -949,7 +950,29 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  return HitTestResultBehavior.Continue;
  },new PointHitTestParameters(point));
  return target;}
+ double brushRadius,brushStrength;bool smoothBrushArmed;
+ void ConfigureSmoothBrush(){
+ if(Layers.SelectedItem is not DockPanel row||!editableSurfaceLayers.Contains(row)){Status.Text="Select an editable surface first";return;}
+ var w=new Window{Title="Smooth Brush",Owner=this,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+ var panel=new StackPanel{Margin=new Thickness(12)};w.Content=panel;
+ panel.Children.Add(new TextBlock{Text="Radius (mm)"});var radius=new TextBox{Width=120,Text=brushRadius>0?brushRadius.ToString():""};panel.Children.Add(radius);
+ panel.Children.Add(new TextBlock{Text="Strength (%)"});var strength=new Slider{Minimum=1,Maximum=100,Value=20,Width=180};panel.Children.Add(strength);
+ var ok=new Button{Content="Apply brush to next click",IsDefault=true};panel.Children.Add(ok);
+ ok.Click+=(s,e)=>{if(!double.TryParse(radius.Text,out double v)||!double.IsFinite(v)||v<=0){Status.Text="Enter a positive radius";return;}brushRadius=v;brushStrength=strength.Value;w.DialogResult=true;};
+ if(w.ShowDialog()==true){smoothBrushArmed=true;Status.Text="Click the selected editable surface";}
+ }
+ bool ApplyBrushClick(int view,Point point){
+ if(!smoothBrushArmed)return false;smoothBrushArmed=false;
+ if(Layers.SelectedItem is not DockPanel row||!editableSurfaceLayers.Contains(row)||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> state)return true;
+ var hit=CurveHit(view,point);if(hit==null){Status.Text="Brush missed selected surface";return true;}
+ int seed=hit.VertexIndex1;if(hit.VertexWeight2>hit.VertexWeight1)seed=hit.VertexIndex2;if(hit.VertexWeight3>Math.Max(hit.VertexWeight1,hit.VertexWeight2))seed=hit.VertexIndex3;
+ try{var next=SurfaceSmoothing.Brush(state.Item1,seed,brushRadius,brushStrength);next.Freeze();
+ void Set(MeshGeometry3D mesh){row.Tag=(mesh,state.Item2);if(ReferenceEquals(Layers.SelectedItem,row)){activeMesh=mesh;ClearClean();ResetSurfaceCurve();}RefreshDisplay();}
+ Set(next);editHistory.Record(()=>Set(state.Item1),()=>Set(next));Status.Text="Smooth Brush applied";
+ }catch(Exception ex){Status.Text="Smooth Brush failed: "+ex.Message;}return true;
+ }
  void PickSurface(int view,Point point){
+ if(ApplyBrushClick(view,point))return;
  if(curvePicking){PickCurveVertex(view,point);if(polygonRegion&&curveClosed&&panelReference==null){try{CreateLivePanel();}catch(Exception ex){Status.Text=ex.Message;}}return;}
  var target=HitLayer(view,point);if(target==null)return;
  Layers.SelectedItem=target;Status.Text=editableSurfaceLayers.Contains(target)?"Editable surface selected":"Scan selected";
