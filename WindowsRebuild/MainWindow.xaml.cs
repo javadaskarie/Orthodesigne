@@ -89,7 +89,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  }
  }
  }
- double gridStep=10; bool gridVisible=true, axesVisible=true;
+ double gridStep=100; bool gridVisible=true, axesVisible=true;
  readonly ModelVisual3D[] grids=new ModelVisual3D[4];
  void SetupGridMenu(){
  var root=(DockPanel)Content; var menu=(Menu)root.Children[0]; var view=(MenuItem)menu.Items[1];
