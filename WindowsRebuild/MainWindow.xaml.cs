@@ -961,16 +961,10 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var panel=new StackPanel{Margin=new Thickness(12)};dialog.Content=panel;
  panel.Children.Add(new TextBlock{Text="Strength (%)"});
  var strength=new Slider{Minimum=1,Maximum=100,Value=20,Width=220};panel.Children.Add(strength);
- panel.Children.Add(new TextBlock{Text="Detection radius (mm)"});
- var radius=new TextBox{Text="3",Width=100};panel.Children.Add(radius);
- panel.Children.Add(new TextBlock{Text="Maximum inward correction (mm)"});
- var correction=new TextBox{Text="0.5",Width=100};panel.Children.Add(correction);
-
  var apply=new Button{Content="Apply",IsDefault=true,Margin=new Thickness(0,8,0,0)};panel.Children.Add(apply);apply.Click+=(s,e)=>dialog.DialogResult=true;
  if(dialog.ShowDialog()!=true)return;
  try{
- if(!double.TryParse(radius.Text,out double radiusMm)||!double.TryParse(correction.Text,out double correctionMm)||!double.IsFinite(radiusMm)||!double.IsFinite(correctionMm)||radiusMm<=0||correctionMm<=0){Status.Text="Enter positive finite millimeter values";return;}
- var next=SurfaceSmoothing.AutoSmooth(state.Item1,strength.Value,radiusMm,correctionMm);next.Freeze();
+ var next=SurfaceSmoothing.AutoSmoothAdaptive(state.Item1,strength.Value);next.Freeze();
  void Set(MeshGeometry3D mesh){row.Tag=(mesh,state.Item2);if(ReferenceEquals(Layers.SelectedItem,row)){activeMesh=mesh;ClearClean();ResetSurfaceCurve();}RefreshDisplay();Status.Text="Surface smoothing updated";}
  Set(next);editHistory.Record(()=>Set(state.Item1),()=>Set(next));
  }catch(Exception ex){Status.Text="Auto Smooth failed: "+ex.Message;}
