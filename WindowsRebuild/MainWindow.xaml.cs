@@ -222,8 +222,8 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  void SurfaceAction(string name,Action action){var button=new Button{Content=name,Margin=new Thickness(1,2,1,2),Padding=new Thickness(3)};button.Click+=(o,e)=>action();surfacePanel.Children.Add(button);}
  SurfaceAction("Select Entire Scan",()=>{SurfaceMode(false);SelectWholeEditableScan();});
  SurfaceAction("Create Surface",()=>CreateEditableSurface());
- SurfaceAction("Undo",()=>{if(!editHistory.CanUndo){Status.Text="Nothing to undo";return;}editHistory.Undo();});
- SurfaceAction("Redo",()=>{if(!editHistory.CanRedo){Status.Text="Nothing to redo";return;}editHistory.Redo();});
+
+
 
  var tools=new ComboBox();foreach(var name in new[]{"Select","Box Select","Brush","Line Cut","Circle","Ellipse","Diamond","Polygon","Lasso"})tools.Items.Add(name);tools.SelectedIndex=0;panel.Children.Add(tools);
  var diameterPanel=new StackPanel{Visibility=Visibility.Collapsed};panel.Children.Add(diameterPanel);var diameterLabel=new TextBlock();diameterPanel.Children.Add(diameterLabel);var slider=new Slider{Minimum=0,Maximum=100,Value=20,TickFrequency=1,IsSnapToTickEnabled=true};diameterPanel.Children.Add(slider);slider.ValueChanged+=(o,e)=>{if(cleanTool=="Brush")brushSize=e.NewValue;else if(cleanTool=="Circle")circleSize=e.NewValue;else if(cleanTool=="Ellipse")ellipseSize=e.NewValue;diameterLabel.Text=(cleanTool=="Ellipse"?"Width: ":"Diameter: ")+e.NewValue.ToString("F0")+" px";};
@@ -231,7 +231,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  tools.SelectionChanged+=(o,e)=>{if(tools.SelectedItem is string name){if(name=="Select"||cleanTool=="Select")ClearClean();cleanTool=name;foreach(var pair in submenus)pair.Value.Visibility=pair.Key==name?Visibility.Visible:Visibility.Collapsed;selectThrough=checks[name].IsChecked==true;ResetCleanGuides();Activate(true);diameterPanel.Visibility=name=="Brush"||name=="Circle"||name=="Ellipse"?Visibility.Visible:Visibility.Collapsed;if(name=="Brush"||name=="Circle"||name=="Ellipse"){slider.Value=name=="Brush"?brushSize:name=="Ellipse"?ellipseSize:circleSize;diameterLabel.Text=(name=="Ellipse"?"Width: ":"Diameter: ")+slider.Value.ToString("F0")+" px";}}};
  void ButtonFor(string name,Action action){var button=new Button{Content=name};button.Click+=(o,e)=>action();panel.Children.Add(button);}
  ButtonFor("Invert selection",()=>{if(activeMesh==null)return;for(int i=0;i<activeMesh.Positions.Count;i++)if(!selected.Remove(i))selected.Add(i);PreviewClean();});
- ButtonFor("Clear Selection",DeleteClean);PreviewKeyDown+=(o,e)=>{if((e.Key==System.Windows.Input.Key.Delete||e.Key==System.Windows.Input.Key.Enter)&&cleaning&&!repairMode&&!editableWorkspace&&(selected.Count>0||selectingClean)&&System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.None&&!(e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase)&&!(System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase)){e.Handled=true;if(!e.IsRepeat)DeleteClean();}};ButtonFor("Undo",()=>editHistory.Undo());ButtonFor("Redo",()=>editHistory.Redo());
+ ButtonFor("Clear Selection",DeleteClean);PreviewKeyDown+=(o,e)=>{if((e.Key==System.Windows.Input.Key.Delete||e.Key==System.Windows.Input.Key.Enter)&&cleaning&&!repairMode&&!editableWorkspace&&(selected.Count>0||selectingClean)&&System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.None&&!(e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase)&&!(System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase)){e.Handled=true;if(!e.IsRepeat)DeleteClean();}};
  var command=new System.Collections.Generic.Dictionary<string,Action>(StringComparer.OrdinalIgnoreCase){{"Open Scan",()=>OpenScan(this,new RoutedEventArgs())},{"Clean Scan",()=>{ShowTool(tab);Activate(true);}},{"Navigation",Navigate},{"Undo",()=>editHistory.Undo()},{"Redo",()=>editHistory.Redo()},{"Recenter Scan",RecenterCurrent},{"Clear Selection",DeleteClean}};
  foreach(string name in tools.Items)command[name]=()=>{ShowTool(tab);Activate(true);tools.SelectedItem=name;};
  foreach(string mode in new[]{"High Detail","Shaded","Mesh","Rendered","Point Cloud","Original Scan Color"})command[mode]=()=>ModePicker.SelectedItem=mode;
@@ -240,7 +240,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  foreach(UIElement child in root.Children)if(child is Menu menu){foreach(var item in menu.Items)if(item is MenuItem toolsMenu&&Equals(toolsMenu.Header,"Tools")){toolsMenu.Items.Clear();void Add(ItemCollection target,string name,Action action){var entry=new MenuItem{Header=name};entry.Click+=(o,e)=>action();target.Add(entry);}
  void Group(string name,Action open,Action<ItemCollection> children){var entry=new MenuItem{Header=name};Add(entry.Items,"Open tool",open);children(entry.Items);toolsMenu.Items.Add(entry);}
  Add(toolsMenu.Items,"Open Scan",command["Open Scan"]);Add(toolsMenu.Items,"Select",Navigate);Add(toolsMenu.Items,"Move selected object (XYZ)",MoveLayerByAxis);
- Group("Clean Scan",command["Clean Scan"],items=>{foreach(string name in tools.Items)Add(items,name,command[name]);Add(items,"Clear Selection",DeleteClean);Add(items,"Undo",command["Undo"]);Add(items,"Redo",command["Redo"]);});
+ Group("Clean Scan",command["Clean Scan"],items=>{foreach(string name in tools.Items)Add(items,name,command[name]);Add(items,"Clear Selection",DeleteClean);});
  Add(toolsMenu.Items,"Editable Surface",command["Editable Surface"]);
  Group("Alignment",RecenterCurrent,items=>{Add(items,"Align Scan",command["Align Scan"]);Add(items,"Flip Superior / Inferior",FlipBodySuperior);Add(items,"Align Spine",command["Align Spine"]);Add(items,"Align Head and Neck",command["Align Head and Neck"]);Add(items,"Align Hand",command["Align Hand"]);Add(items,"Flip Fingers",command["Flip Fingers"]);Add(items,"Flip Palm",command["Flip Palm"]);Add(items,"Swap Thumb Side",command["Swap Thumb Side"]);});
  Group("Display",()=>{},items=>{foreach(string mode in new[]{"High Detail","Shaded","Mesh","Rendered","Point Cloud","Original Scan Color"})Add(items,mode,command[mode]);});break;}break;}
@@ -502,7 +502,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var redo=Add("↷","Redo (Ctrl+Y)",()=>editHistory.Redo(),2);redo.FontSize=22;redo.Width=42;redo.Padding=new Thickness(2);
  Add("⊕ Align Scan","Align and center scan at world origin",RecenterCurrent,3);
  foreach(UIElement child in bar.Children){if(child is Button b){b.Height=32;b.Margin=new Thickness(3,2,3,2);b.Padding=new Thickness(7,2,7,2);b.VerticalAlignment=VerticalAlignment.Center;}else if(child is ComboBox combo){combo.Height=32;combo.VerticalAlignment=VerticalAlignment.Center;}}
- PreviewKeyDown+=(s,e)=>{if(System.Windows.Input.Keyboard.Modifiers!=System.Windows.Input.ModifierKeys.Control)return;if(e.Key==System.Windows.Input.Key.Z){editHistory.Undo();e.Handled=true;}else if(e.Key==System.Windows.Input.Key.Y){editHistory.Redo();e.Handled=true;}};
+ PreviewKeyDown+=(s,e)=>{if(System.Windows.Input.Keyboard.Modifiers!=System.Windows.Input.ModifierKeys.Control)return;if(e.Key==System.Windows.Input.Key.Z){e.Handled=true;if(!e.IsRepeat)editHistory.Undo();}else if(e.Key==System.Windows.Input.Key.Y){e.Handled=true;if(!e.IsRepeat)editHistory.Redo();}};
  }
  void RecenterCurrent()=>RecenterCurrent(false);
  void RecenterCurrent(bool headOnly,bool handOnly=false){
