@@ -75,16 +75,21 @@ internal static class SurfaceSmoothing {
  }
  // Geodesic brush footprint avoids affecting nearby disconnected or folded surfaces.
  internal static MeshGeometry3D Brush(MeshGeometry3D source,int seed,double radiusMm,double strength){
- var p=source.Positions;if(seed<0||seed>=p.Count||!double.IsFinite(radiusMm)||radiusMm<=0)throw new ArgumentException("Invalid brush footprint.");
+ return BrushStroke(source,new[]{seed},radiusMm,strength);
+ }
+ internal static MeshGeometry3D BrushStroke(MeshGeometry3D source,IEnumerable<int> seeds,double radiusMm,double strength){
+ var p=source.Positions;if(!double.IsFinite(radiusMm)||radiusMm<=0)throw new ArgumentException("Invalid brush footprint.");
  var adj=new HashSet<int>[p.Count];for(int i=0;i<p.Count;i++)adj[i]=new HashSet<int>();
  void Edge(int a,int b){adj[a].Add(b);adj[b].Add(a);}
  var t=source.TriangleIndices;for(int i=0;i<t.Count;i+=3){Edge(t[i],t[i+1]);Edge(t[i+1],t[i+2]);Edge(t[i+2],t[i]);}
- var d=new Dictionary<int,double>{{seed,0}};var q=new PriorityQueue<int,double>();q.Enqueue(seed,0);
+ var d=new Dictionary<int,double>();var q=new PriorityQueue<int,double>();
+ foreach(int seed in seeds){if((uint)seed>=(uint)p.Count)throw new ArgumentException("Invalid brush index.");if(d.TryAdd(seed,0))q.Enqueue(seed,0);}
  while(q.TryDequeue(out int a,out double v)){if(v>d[a])continue;foreach(int b in adj[a]){double n=v+(p[b]-p[a]).Length;if(n>=radiusMm||(d.TryGetValue(b,out double old)&&old<=n))continue;d[b]=n;q.Enqueue(b,n);}}
- var weights=new Dictionary<Point3D,double>();foreach(var e in d){double u=1-e.Value/radiusMm;double w=u*u*(3-2*u);if(!weights.TryGetValue(p[e.Key],out double old)||w>old)weights[p[e.Key]]=w;}
- return Smooth(source,strength,true,point=>weights.TryGetValue(point,out double w)?w:0);
+ var influence=new double[p.Count];
+ foreach(var e in d){double u=1-e.Value/radiusMm;influence[e.Key]=u*u*(3-2*u);}
+ return Smooth(source,strength,true,null,influence);
  }
- internal static MeshGeometry3D Smooth(MeshGeometry3D source,double strength,bool preserveAnatomy,Func<Point3D,double>? region=null){
+ internal static MeshGeometry3D Smooth(MeshGeometry3D source,double strength,bool preserveAnatomy,Func<Point3D,double>? region=null,double[]? influence=null){
  if(!double.IsFinite(strength)||strength<0||strength>100)throw new ArgumentOutOfRangeException(nameof(strength));
  var p=new Point3D[source.Positions.Count];source.Positions.CopyTo(p,0);
  var neighbors=new HashSet<int>[p.Length];for(int i=0;i<p.Length;i++)neighbors[i]=new HashSet<int>();
@@ -92,7 +97,7 @@ internal static class SurfaceSmoothing {
  void Edge(int a,int b){neighbors[a].Add(b);neighbors[b].Add(a);var k=(Math.Min(a,b),Math.Max(a,b));edges.TryGetValue(k,out int n);edges[k]=n+1;}
  for(int i=0;i<source.TriangleIndices.Count;i+=3){int a=source.TriangleIndices[i],b=source.TriangleIndices[i+1],c=source.TriangleIndices[i+2];Edge(a,b);Edge(b,c);Edge(c,a);}
  var locked=new bool[p.Length];foreach(var e in edges)if(e.Value!=2){locked[e.Key.Item1]=true;locked[e.Key.Item2]=true;}
- var weights=new double[p.Length];for(int i=0;i<p.Length;i++)weights[i]=Math.Clamp(region?.Invoke(p[i])??1,0,1);
+ var weights=new double[p.Length];for(int i=0;i<p.Length;i++)weights[i]=Math.Clamp(influence?[i]??region?.Invoke(p[i])??1,0,1);
  void Pass(double factor){
  var q=(Point3D[])p.Clone();
  for(int i=0;i<p.Length;i++){if(locked[i]||neighbors[i].Count==0)continue;
