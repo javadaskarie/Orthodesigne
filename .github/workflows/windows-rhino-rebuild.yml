@@ -64,3 +64,5 @@ jobs:
           name: OrthoDesign-Windows-Installer-x64
           path: installer/OrthoDesign-Setup-x64.exe
           if-no-files-found: error
+
+# Build requested for the latest editable-surface revision (2026-12-18).
