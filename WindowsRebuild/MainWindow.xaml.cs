@@ -222,6 +222,8 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  void SurfaceAction(string name,Action action){var button=new Button{Content=name,Margin=new Thickness(1,2,1,2),Padding=new Thickness(3)};button.Click+=(o,e)=>action();surfacePanel.Children.Add(button);}
  SurfaceAction("Select Entire Scan",()=>{SurfaceMode(false);SelectWholeEditableScan();});
  SurfaceAction("Create Surface",()=>CreateEditableSurface());
+ SurfaceAction("Smart Smooth - Auto Smooth",()=>ApplyAutoSurfaceSmooth());
+
 
 
 
@@ -951,6 +953,21 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  if(curvePicking){PickCurveVertex(view,point);if(polygonRegion&&curveClosed&&panelReference==null){try{CreateLivePanel();}catch(Exception ex){Status.Text=ex.Message;}}return;}
  var target=HitLayer(view,point);if(target==null)return;
  Layers.SelectedItem=target;Status.Text=editableSurfaceLayers.Contains(target)?"Editable surface selected":"Scan selected";
+ }
+ void ApplyAutoSurfaceSmooth(){
+ if(creatingEditableSurface||selectingClean||deletingClean){Status.Text="Finish the current operation first";return;}
+ if(Layers.SelectedItem is not DockPanel row||!editableSurfaceLayers.Contains(row)||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> state){Status.Text="Select an editable surface first";return;}
+ var dialog=new Window{Title="Auto Smooth",Owner=this,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+ var panel=new StackPanel{Margin=new Thickness(12)};dialog.Content=panel;
+ panel.Children.Add(new TextBlock{Text="Strength (%)"});
+ var strength=new Slider{Minimum=1,Maximum=100,Value=20,Width=220};panel.Children.Add(strength);
+ var apply=new Button{Content="Apply",IsDefault=true,Margin=new Thickness(0,8,0,0)};panel.Children.Add(apply);apply.Click+=(s,e)=>dialog.DialogResult=true;
+ if(dialog.ShowDialog()!=true)return;
+ try{
+ var next=SurfaceSmoothing.Smooth(state.Item1,strength.Value,true);next.Freeze();
+ void Set(MeshGeometry3D mesh){row.Tag=(mesh,state.Item2);if(ReferenceEquals(Layers.SelectedItem,row)){activeMesh=mesh;ClearClean();ResetSurfaceCurve();}RefreshDisplay();Status.Text="Surface smoothing updated";}
+ Set(next);editHistory.Record(()=>Set(state.Item1),()=>Set(next));
+ }catch(Exception ex){Status.Text="Auto Smooth failed: "+ex.Message;}
  }
  void MoveSelectedLayer(DockPanel row,Vector3D worldDelta){
  if(row==null||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> state||worldDelta.LengthSquared<1e-16)return;
