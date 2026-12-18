@@ -5,6 +5,42 @@ namespace OrthoDesign;
 internal static class SurfaceSmoothing {
  // Detect small-scale normal residuals against a broader local reference.
  // Only outward residuals are candidates; anatomical identity cannot be inferred from geometry alone.
+ // Multiscale candidate detector: derive physical scales from local mesh spacing.
+ internal static MeshGeometry3D AutoSmoothAdaptive(MeshGeometry3D source,double strength){
+ if(!double.IsFinite(strength)||strength<0||strength>100)throw new ArgumentOutOfRangeException(nameof(strength));
+ var p=source.Positions;var t=source.TriangleIndices;var normals=SurfaceGeometry.Normals(source);
+ var adj=new HashSet<int>[p.Count];for(int i=0;i<p.Count;i++)adj[i]=new HashSet<int>();
+ var edges=new Dictionary<(int,int),int>();
+ void Edge(int a,int b){adj[a].Add(b);adj[b].Add(a);var k=(Math.Min(a,b),Math.Max(a,b));edges.TryGetValue(k,out int n);edges[k]=n+1;}
+ for(int i=0;i<t.Count;i+=3){Edge(t[i],t[i+1]);Edge(t[i+1],t[i+2]);Edge(t[i+2],t[i]);}
+ var locked=new bool[p.Count];foreach(var e in edges)if(e.Value!=2){locked[e.Key.Item1]=true;locked[e.Key.Item2]=true;}
+ var displacement=new double[p.Count];
+ for(int i=0;i<p.Count;i++){
+ if(locked[i]||adj[i].Count<3||normals[i].LengthSquared<.5)continue;
+ var lengths=new List<double>();foreach(int j in adj[i]){double d=(p[j]-p[i]).Length;if(d>0)lengths.Add(d);}
+ if(lengths.Count==0)continue;lengths.Sort();double h=lengths[lengths.Count/2];
+ var distances=new Dictionary<int,double>{{i,0}};var queue=new PriorityQueue<int,double>();queue.Enqueue(i,0);
+ var samples=new List<(double d,double z)>();
+ while(queue.TryDequeue(out int j,out double d)){
+ if(d>distances[j]||d>8*h)continue;
+ if(j!=i&&Vector3D.DotProduct(normals[i],normals[j])>.75)samples.Add((d,Vector3D.DotProduct(p[i]-p[j],normals[i])));
+ foreach(int k in adj[j]){double nd=d+(p[k]-p[j]).Length;if(nd>8*h||(distances.TryGetValue(k,out double old)&&old<=nd))continue;distances[k]=nd;queue.Enqueue(k,nd);}
+ }
+ // Fit residual versus squared distance at two annular scales; a smooth quadratic
+ // anatomical patch should have near-zero intercept.
+ double Estimate(double lo,double hi){
+ double sx=0,sy=0,sxx=0,sxy=0;int n=0;
+ foreach(var s in samples){if(s.d<lo*h||s.d>hi*h)continue;double v=s.d/h;double q=v*v;sx+=q;sy+=s.z;sxx+=q*q;sxy+=q*s.z;n++;}
+ double det=n*sxx-sx*sx;return n<8||det<=1e-9?double.NaN:(sy*sxx-sx*sxy)/det;
+ }
+ double a=Estimate(2,5),b=Estimate(4,8);
+ if(!double.IsFinite(a)||!double.IsFinite(b)||a<=0||b<=0||Math.Min(a,b)<.5*Math.Max(a,b))continue;
+ displacement[i]=Math.Min(a,b)*strength/100;
+ }
+ var result=source.Clone();
+ for(int i=0;i<p.Count;i++){if(displacement[i]<=0)continue;double sum=displacement[i];int n=1;foreach(int j in adj[i]){sum+=displacement[j];n++;}result.Positions[i]=p[i]-normals[i]*Math.Min(displacement[i],sum/n);}
+ result.Normals.Clear();return result;
+ }
  internal static MeshGeometry3D AutoSmooth(MeshGeometry3D source,double strength,double radiusMm,double maxCorrectionMm){
  if(!double.IsFinite(strength)||strength<0||strength>100||!double.IsFinite(radiusMm)||radiusMm<=0||!double.IsFinite(maxCorrectionMm)||maxCorrectionMm<=0)throw new ArgumentException("Invalid smoothing parameters.");
  var p=source.Positions;var normals=SurfaceGeometry.Normals(source);var neighbors=new HashSet<int>[p.Count];for(int i=0;i<p.Count;i++)neighbors[i]=new HashSet<int>();
