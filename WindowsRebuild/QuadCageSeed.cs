@@ -54,16 +54,46 @@ internal static class QuadCageSeed {
    int i=pair.Value.face;
    anchors[i]+=frames[i].Axis(p[pair.Key.Item1]-p[pair.Key.Item2]);mass[i]++;
   }
-  var sum=new Complex[frames.Length];var weights=new double[frames.Length];
-  for(int i=0;i<frames.Length;i++)frames[i].Field=anchors[i]/Math.Max(1,mass[i]);
-  // Bounded diffusion. Cancellation leaves ambiguous directions weak.
-  for(int pass=0;pass<12;pass++){
-   Array.Copy(anchors,sum,sum.Length);Array.Copy(mass,weights,mass.Length);
+  // Minimize sum w |field_i - rotation_ij field_j|^2 plus the
+  // boundary and bend constraints, using diagonally preconditioned CG.
+  int count=frames.Length;
+  var diagonal=mass;
+  foreach(var (i,j,_,w) in links){diagonal[i]+=w;diagonal[j]+=w;}
+  var residual=anchors; // zero initial estimate
+  var direction=new Complex[count];
+  var product=new Complex[count];
+  static double Inner(Complex a,Complex b)=>a.Real*b.Real+a.Imaginary*b.Imaginary;
+  double rho=0;
+  for(int i=0;i<count;i++){
+   // Isolated unconstrained faces keep zero confidence.
+   if(diagonal[i]==0)diagonal[i]=1;
+   direction[i]=residual[i]/diagonal[i];
+   rho+=Inner(residual[i],direction[i]);
+  }
+  double stop=rho*1e-12;
+  for(int pass=0;pass<128 && rho>stop;pass++){
+   for(int i=0;i<count;i++)product[i]=diagonal[i]*direction[i];
    foreach(var (i,j,r,w) in links){
-    sum[i]+=w*r*frames[j].Field;sum[j]+=w*Complex.Conjugate(r)*frames[i].Field;
-    weights[i]+=w;weights[j]+=w;
+    product[i]-=w*r*direction[j];
+    product[j]-=w*Complex.Conjugate(r)*direction[i];
    }
-   for(int i=0;i<frames.Length;i++)frames[i].Field=sum[i]/Math.Max(1,weights[i]);
+   double denominator=0;
+   for(int i=0;i<count;i++)denominator+=Inner(direction[i],product[i]);
+   if(!(denominator>0))break;
+   double alpha=rho/denominator,next=0;
+   for(int i=0;i<count;i++){
+    frames[i].Field+=alpha*direction[i];
+    residual[i]-=alpha*product[i];
+    next+=Inner(residual[i],residual[i])/diagonal[i];
+   }
+   double beta=next/rho;
+   for(int i=0;i<count;i++)direction[i]=residual[i]/diagonal[i]+beta*direction[i];
+   rho=next;
+  }
+  foreach(var frame in frames){
+   double magnitude=frame.Field.Magnitude;
+   if(!double.IsFinite(magnitude))throw new InvalidOperationException("Invalid orientation field.");
+   if(magnitude>1)frame.Field/=magnitude;
   }
   return frames;
  }
