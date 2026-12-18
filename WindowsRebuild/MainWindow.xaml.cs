@@ -75,8 +75,8 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  double radius=2000;
  for(int i=0;i<4;i++){
  var port=ports[i]; double aspect=Math.Max(.01,port.ActualWidth/Math.Max(1,port.ActualHeight));
- // Increase prior orthographic magnification by 25%; keep grid spacing unchanged.
- if(port.Camera is OrthographicCamera oc)oc.Width=2*radius*.98*Math.Min(1,aspect)/1.125*1.35/1.2/1.2/1.2;
+ // Only the three empty orthographic views start 20% closer. Import fits its own cameras.
+ if(port.Camera is OrthographicCamera oc)oc.Width=2*radius*.98*Math.Min(1,aspect)/1.125*1.35/Math.Pow(1.2,4);
  else if(port.Camera is PerspectiveCamera pc){
  var dir=directions[i];dir.Normalize();var forward=-dir;
  var right=Vector3D.CrossProduct(forward,pc.UpDirection);right.Normalize();
@@ -89,29 +89,26 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  }
  }
  }
- double gridStep=100; bool gridVisible=true, axesVisible=true;
+ double gridStep=10; bool gridVisible=true, axesVisible=true;
  readonly ModelVisual3D[] grids=new ModelVisual3D[4];
- const double OrthoGridScale=1.20;
  void SetupGridMenu(){
  var root=(DockPanel)Content; var menu=(Menu)root.Children[0]; var view=(MenuItem)menu.Items[1];
  var settings=new MenuItem{Header="Grid Settings"};view.Items.Add(settings);
  var sizes=new System.Collections.Generic.List<MenuItem>();
- foreach(double step in new double[]{1,10,100}){var item=new MenuItem{Header=$"Perspective {step:g} mm | Top / Front / Lateral {step*OrthoGridScale:g} mm",IsCheckable=true,IsChecked=step==gridStep};sizes.Add(item);settings.Items.Add(item);item.Click+=(o,e)=>{gridStep=step;foreach(var choice in sizes)choice.IsChecked=choice==item;UpdateGrids();};}
+ foreach(double step in new double[]{1,10,100}){var item=new MenuItem{Header=step+" mm",IsCheckable=true,IsChecked=step==gridStep};sizes.Add(item);settings.Items.Add(item);item.Click+=(o,e)=>{gridStep=step;foreach(var choice in sizes)choice.IsChecked=choice==item;UpdateGrids();};}
  settings.Items.Add(new Separator());
  var show=new MenuItem{Header="Show grid",IsCheckable=true,IsChecked=true};settings.Items.Add(show);show.Click+=(o,e)=>{gridVisible=show.IsChecked;UpdateGrids();};
  var axes=new MenuItem{Header="Show axes",IsCheckable=true,IsChecked=true};settings.Items.Add(axes);axes.Click+=(o,e)=>{axesVisible=axes.IsChecked;UpdateGrids();};
  }
  void UpdateGrids(){
- double extent=6000; if(activeMesh!=null){var b=activeMesh.Bounds;extent=Math.Max(extent,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ))*4);}
+ double extent=6000; if(activeMesh!=null){var b=activeMesh.Bounds;extent=Math.Max(extent,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ))*4);} int count=(int)Math.Clamp(Math.Ceiling(extent/gridStep),10,2000);double radius=count*gridStep;
  for(int i=0;i<4;i++){
- double spacing=i==0?gridStep:gridStep*OrthoGridScale;
- int count=(int)Math.Clamp(Math.Ceiling(extent/spacing),10,2000);double radius=count*spacing;
  var port=ports[i];if(grids[i]!=null)port.Children.Remove(grids[i]);
  var group=new Model3DGroup();var u=i==3?new Vector3D(0,1,0):new Vector3D(1,0,0);var v=i<2?new Vector3D(0,1,0):new Vector3D(0,0,1);
  void Lines(Brush brush, System.Collections.Generic.List<(Point3D,Point3D)> lines,double width){
  var mesh=new MeshGeometry3D();foreach(var (a,b) in lines){var d=b-a;d.Normalize();var normal=Vector3D.CrossProduct(u,v);var w=Vector3D.CrossProduct(normal,d)*width;int n=mesh.Positions.Count;mesh.Positions.Add(a-w);mesh.Positions.Add(b-w);mesh.Positions.Add(b+w);mesh.Positions.Add(a+w);foreach(int k in new[]{0,1,2,0,2,3})mesh.TriangleIndices.Add(n+k);}
  var mat=new EmissiveMaterial(brush);group.Children.Add(new GeometryModel3D(mesh,mat){BackMaterial=mat});}
- if(gridVisible){var lines=new System.Collections.Generic.List<(Point3D,Point3D)>();for(int j=-count;j<=count;j++){if(j==0&&axesVisible)continue;double t=j*spacing;lines.Add((scanCenter+u*t-v*radius,scanCenter+u*t+v*radius));lines.Add((scanCenter+v*t-u*radius,scanCenter+v*t+u*radius));}var bg=((DockPanel)Views.Children[i]).Background; Color color=bg is SolidColorBrush sb?sb.Color:bg is GradientBrush gb && gb.GradientStops.Count>0?gb.GradientStops[gb.GradientStops.Count/2].Color:Colors.White; Lines(.2126*color.R+.7152*color.G+.0722*color.B<140?Brushes.White:Brushes.Black,lines,gridStep*.012);}
+ if(gridVisible){var lines=new System.Collections.Generic.List<(Point3D,Point3D)>();for(int j=-count;j<=count;j++){if(j==0&&axesVisible)continue;double t=j*gridStep;lines.Add((scanCenter+u*t-v*radius,scanCenter+u*t+v*radius));lines.Add((scanCenter+v*t-u*radius,scanCenter+v*t+u*radius));}var bg=((DockPanel)Views.Children[i]).Background; Color color=bg is SolidColorBrush sb?sb.Color:bg is GradientBrush gb && gb.GradientStops.Count>0?gb.GradientStops[gb.GradientStops.Count/2].Color:Colors.White; Lines(.2126*color.R+.7152*color.G+.0722*color.B<140?Brushes.White:Brushes.Black,lines,gridStep*.012);}
  if(axesVisible){Lines(i==3?Brushes.Green:Brushes.Red,new(){(scanCenter-u*radius,scanCenter+u*radius)},gridStep*.035);Lines(i<2?Brushes.Green:Brushes.DodgerBlue,new(){(scanCenter-v*radius,scanCenter+v*radius)},gridStep*.035);}
  group.Freeze();grids[i]=new ModelVisual3D{Content=group};port.Children.Insert(0,grids[i]);
  }
