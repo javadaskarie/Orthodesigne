@@ -73,6 +73,17 @@ internal static class SurfaceSmoothing {
  }
  result.Normals.Clear();return result;
  }
+ // Geodesic brush footprint avoids affecting nearby disconnected or folded surfaces.
+ internal static MeshGeometry3D Brush(MeshGeometry3D source,int seed,double radiusMm,double strength){
+ var p=source.Positions;if(seed<0||seed>=p.Count||!double.IsFinite(radiusMm)||radiusMm<=0)throw new ArgumentException("Invalid brush footprint.");
+ var adj=new HashSet<int>[p.Count];for(int i=0;i<p.Count;i++)adj[i]=new HashSet<int>();
+ void Edge(int a,int b){adj[a].Add(b);adj[b].Add(a);}
+ var t=source.TriangleIndices;for(int i=0;i<t.Count;i+=3){Edge(t[i],t[i+1]);Edge(t[i+1],t[i+2]);Edge(t[i+2],t[i]);}
+ var d=new Dictionary<int,double>{{seed,0}};var q=new PriorityQueue<int,double>();q.Enqueue(seed,0);
+ while(q.TryDequeue(out int a,out double v)){if(v>d[a])continue;foreach(int b in adj[a]){double n=v+(p[b]-p[a]).Length;if(n>=radiusMm||(d.TryGetValue(b,out double old)&&old<=n))continue;d[b]=n;q.Enqueue(b,n);}}
+ var weights=new Dictionary<Point3D,double>();foreach(var e in d){double u=1-e.Value/radiusMm;double w=u*u*(3-2*u);if(!weights.TryGetValue(p[e.Key],out double old)||w>old)weights[p[e.Key]]=w;}
+ return Smooth(source,strength,true,point=>weights.TryGetValue(point,out double w)?w:0);
+ }
  internal static MeshGeometry3D Smooth(MeshGeometry3D source,double strength,bool preserveAnatomy,Func<Point3D,double>? region=null){
  if(!double.IsFinite(strength)||strength<0||strength>100)throw new ArgumentOutOfRangeException(nameof(strength));
  var p=new Point3D[source.Positions.Count];source.Positions.CopyTo(p,0);
