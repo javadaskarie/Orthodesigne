@@ -35,7 +35,7 @@ void Edge(Point3D a,Point3D b){var d=b-a;if(d.LengthSquared<1e-20)return;d.Norma
 if(displayMode=="Mesh"){var seen=new System.Collections.Generic.HashSet<(int,int)>();void Add(int a,int b){if(seen.Add((Math.Min(a,b),Math.Max(a,b))))Edge(activeMesh.Positions[a],activeMesh.Positions[b]);}var t=activeMesh.TriangleIndices;for(int i=0;i+2<t.Count;i+=3){Add(t[i],t[i+1]);Add(t[i+1],t[i+2]);Add(t[i+2],t[i]);}}
 else{foreach(var p in activeMesh.Positions){var x=new Vector3D(r,0,0);var y=new Vector3D(0,r,0);var z=new Vector3D(0,0,r);Tri(p-x,p+x,p+y);Tri(p-x,p+x,p-y);Tri(p-x,p+x,p+z);Tri(p-x,p+x,p-z);Tri(p-y,p+y,p+z);Tri(p-y,p+y,p-z);}}
 g.Freeze();geometry=g;renderCacheGeometry=g;renderCacheMode=displayMode;}}
-var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();foreach(var v in scanVisuals)if(v!=null)v.Content=model;Status.Text=displayMode=="Original Scan Color"?"No supported original scan colors; showing standard material":string.IsNullOrEmpty(anatomicalWarning)?displayMode:anatomicalWarning;}
+var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var shown=ShowControls(model);foreach(var v in scanVisuals)if(v!=null)v.Content=shown;Status.Text=displayMode=="Original Scan Color"?"No supported original scan colors; showing standard material":string.IsNullOrEmpty(anatomicalWarning)?displayMode:anatomicalWarning;}
  bool ShowOriginalColors(){
  if(activeMesh==null||ScanReader.Colors.Count!=activeMesh.Positions.Count||ScanReader.Colors.Exists(c=>!c.HasValue))return false;
  if(colorRenderCache!=null&&colorRenderCacheValues!=null&&colorRenderCacheValues.Length==ScanReader.Colors.Count){
@@ -987,6 +987,35 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  },new PointHitTestParameters(point));
  return target;}
  double brushRadius,brushStrength;bool smoothBrushArmed;
+ void SurfaceDetail(){
+  displayMode="High Detail";ModePicker.SelectedItem=displayMode;ClearClean();RefreshDisplay();
+ }
+ static string MeasureEdit(MeshGeometry3D before,MeshGeometry3D after){
+  double max=0;int count=0;
+  for(int i=0;i<before.Positions.Count;i++){
+   double d=(before.Positions[i]-after.Positions[i]).Length;
+   if(!double.IsFinite(d))throw new InvalidOperationException("Invalid vertex");
+   if(d>1e-7){count++;max=Math.Max(max,d);}
+  }
+  return count==0?"":$"{count:N0} vertices moved | max {max:G4} mm";
+ }
+ Model3D ShowControls(Model3D surface){
+  if(!controlArmed||activeMesh==null||VersionOf(activeMesh).Cage is not QuadSubdivision cage)return surface;
+  var group=new Model3DGroup();group.Children.Add(surface);
+  var dots=new MeshGeometry3D();var b=activeMesh.Bounds;
+  double r=Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ))*.0018;
+  var x=new Vector3D(r,0,0);var y=new Vector3D(0,r,0);var z=new Vector3D(0,0,r);
+  int[] tri={0,2,4,2,1,4,1,3,4,3,0,4,2,0,5,1,2,5,3,1,5,0,3,5};
+  int stride=Math.Max(1,(cage.Points.Length+11999)/12000);
+  for(int i=0;i<cage.Points.Length;i+=stride){
+   var p=activeMesh.Positions[i];int n=dots.Positions.Count;
+   dots.Positions.Add(p+x);dots.Positions.Add(p-x);dots.Positions.Add(p+y);
+   dots.Positions.Add(p-y);dots.Positions.Add(p+z);dots.Positions.Add(p-z);
+   foreach(int j in tri)dots.TriangleIndices.Add(n+j);
+  }
+  var gold=new EmissiveMaterial(Brushes.Gold);
+  group.Children.Add(new GeometryModel3D(dots,gold){BackMaterial=gold});group.Freeze();return group;
+ }
  void ConfigureSmoothBrush(){
  if(Layers.SelectedItem is not DockPanel row||!editableSurfaceLayers.Contains(row)){Status.Text="Select an editable surface first";return;}
  var w=new Window{Title="Smooth Brush",Owner=this,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner};
@@ -995,7 +1024,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  panel.Children.Add(new TextBlock{Text="Strength (%)"});var strength=new Slider{Minimum=1,Maximum=100,Value=20,Width=180};panel.Children.Add(strength);
  var ok=new Button{Content="Start brush",IsDefault=true};panel.Children.Add(ok);
  ok.Click+=(s,e)=>{if(!double.TryParse(radius.Text,out double v)||!double.IsFinite(v)||v<=0){Status.Text="Enter a positive radius";return;}brushRadius=v;brushStrength=strength.Value;w.DialogResult=true;};
- if(w.ShowDialog()==true){smoothBrushArmed=true;Status.Text="Drag on the surface. Esc exits.";}
+ if(w.ShowDialog()==true){smoothBrushArmed=true;SurfaceDetail();Status.Text="Drag on the surface. Esc exits.";}
  }
  // A mesh version owns its control cage and accumulated object translation.
  // Restoring an old mesh through history also restores its editing state.
@@ -1013,7 +1042,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  SurfaceDrag? surfaceDrag;
  bool controlArmed;
  void CancelSurfaceTool(){
-  controlArmed=smoothBrushArmed=false;
+  bool hideControls=controlArmed;controlArmed=smoothBrushArmed=false;if(hideControls)RefreshDisplay();
   if(surfaceDrag is SurfaceDrag drag){
    surfaceDrag=null;
    cleanOverlays[drag.View].Children.Clear();
@@ -1023,6 +1052,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  void ArmControl(){
   if(activeMesh==null||VersionOf(activeMesh).Cage==null){Status.Text="Rebuild the selected surface first";return;}
   controlArmed=true;
+  SurfaceDetail();
   Status.Text="Drag a patch to move its control point in this view. Esc exits.";
  }
  bool BeginSurfaceDrag(int view,Point point){
@@ -1092,7 +1122,9 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
     var p=mesh.Positions;var a=p[t[j]];
     return Vector3D.CrossProduct(p[t[j+1]]-a,p[t[j+2]]-a);
    }
-   double dot=Vector3D.DotProduct(Normal(before),Normal(after));
+   var original=Normal(before);var updated=Normal(after);
+   if(original.LengthSquared==0&&updated.LengthSquared==0)continue;
+   double dot=Vector3D.DotProduct(original,updated);
    if(!double.IsFinite(dot)||dot<=0)throw new InvalidOperationException("Collapsed or reversed triangle. Try a smaller edit.");
   }
  }
@@ -1118,12 +1150,13 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
      mesh.Freeze();
     }
     CheckEdit(source,mesh);
-    return (mesh,cage);
+    return (mesh,cage,change:MeasureEdit(source,mesh));
    });
    if(!ReferenceEquals(Layers.SelectedItem,drag.Row)||!ReferenceEquals(activeMesh,drag.Mesh)||
       drag.Row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> now||!ReferenceEquals(now.Item1,drag.Mesh)){
     Status.Text="Edit canceled because the surface changed";return;
    }
+   if(result.change.Length==0){Status.Text="No vertices moved. Check the brush area and locked boundaries.";return;}
    versions.Add(result.mesh,old with {Cage=result.cage});
    void Set(MeshGeometry3D mesh){
     drag.Row.Tag=(mesh,state.Item2);
@@ -1131,7 +1164,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
     RefreshDisplay();
    }
    Set(result.mesh);editHistory.Record(()=>Set(drag.Mesh),()=>Set(result.mesh));
-   Status.Text=drag.Control>=0?"Control moved | Esc exits":"Stroke applied | Esc exits";
+   Status.Text=result.change+" | Esc exits";
   }catch(Exception ex){Status.Text="Edit canceled: "+ex.Message;}
   finally{creatingEditableSurface=false;}
  }
@@ -1216,6 +1249,15 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  async void RebuildEditableSurface(){
  if(creatingEditableSurface||selectingClean||deletingClean)return;
  if(Layers.SelectedItem is not DockPanel row||!editableSurfaceLayers.Contains(row)||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> state){Status.Text="Select an editable surface first";return;}
+ var dialog=new Window{Title="Rebuild Surface",Owner=this,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+ var panel=new StackPanel{Margin=new Thickness(14)};dialog.Content=panel;
+ panel.Children.Add(new TextBlock{Text="Fit iterations (0–10) | Control points are generated automatically"});
+ var steps=new Slider{Minimum=0,Maximum=10,Value=5,TickFrequency=1,IsSnapToTickEnabled=true,TickPlacement=System.Windows.Controls.Primitives.TickPlacement.BottomRight,AutoToolTipPlacement=System.Windows.Controls.Primitives.AutoToolTipPlacement.TopLeft};
+ panel.Children.Add(steps);
+ var edit=new CheckBox{Content="Show and edit control points after rebuild",IsChecked=true,Margin=new Thickness(0,8,0,8)};panel.Children.Add(edit);
+ var apply=new Button{Content="Rebuild",IsDefault=true};panel.Children.Add(apply);
+ apply.Click+=(s,e)=>dialog.DialogResult=true;if(dialog.ShowDialog()!=true)return;
+ int iterations=(int)steps.Value;
  var source=state.Item1.IsFrozen?state.Item1:state.Item1.Clone();if(!source.IsFrozen)source.Freeze();
  creatingEditableSurface=true;
  try{
@@ -1224,31 +1266,45 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();for
  var bounds=source.Bounds;double scale=Math.Max(bounds.SizeX,Math.Max(bounds.SizeY,bounds.SizeZ));
  if(scale<=0)throw new InvalidOperationException("Empty surface bounds");
  var seed=QuadCageSeed.Build(source,scale/2000,scale/500,scale/30);
- var fit=QuadSurfaceFit.Fit(seed,source,5);
+ var fit=QuadSurfaceFit.Fit(seed,source,iterations);
  return (cage:fit.cage,mesh:fit.cage.Tessellate(1),rms:fit.rms,maximum:fit.maximum);
  });
  if(!Layers.Items.Contains(row)||!ReferenceEquals(Layers.SelectedItem,row)||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> current||!ReferenceEquals(current.Item1,state.Item1)){Status.Text="Rebuild canceled: surface changed";return;}
  versions.Add(result.mesh,VersionOf(state.Item1) with {Cage=result.cage});
  void Set(MeshGeometry3D mesh,Color?[] colors){row.Tag=(mesh,colors);if(ReferenceEquals(Layers.SelectedItem,row)){activeMesh=mesh;ClearClean();ResetSurfaceCurve();}RefreshDisplay();}
  var colors=Array.Empty<Color?>();Set(result.mesh,colors);editHistory.Record(()=>Set(state.Item1,state.Item2),()=>Set(result.mesh,colors));
- Status.Text=$"Rebuild applied | RMS {result.rms:F3} mm | sampled max {result.maximum:F3} mm";
- }catch(Exception ex){Status.Text="Rebuild failed: "+ex.Message;}finally{creatingEditableSurface=false;}
+ if(edit.IsChecked==true)ArmControl();
+ Status.Text=$"Rebuilt | {result.cage.Points.Length:N0} controls | RMS {result.rms:F3} mm | sampled max {result.maximum:F3} mm"+(controlArmed?" | Drag a patch. Esc exits.":"");
+ }catch(Exception ex){Status.Text="Rebuild failed: "+ex.Message;MessageBox.Show(this,Status.Text,"Rebuild Surface");}finally{creatingEditableSurface=false;}
  }
- void ApplyAutoSurfaceSmooth(){
+ async void ApplyAutoSurfaceSmooth(){
  if(creatingEditableSurface||selectingClean||deletingClean){Status.Text="Finish the current operation first";return;}
  if(Layers.SelectedItem is not DockPanel row||!editableSurfaceLayers.Contains(row)||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> state){Status.Text="Select an editable surface first";return;}
  var dialog=new Window{Title="Auto Smooth",Owner=this,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner};
  var panel=new StackPanel{Margin=new Thickness(12)};dialog.Content=panel;
  panel.Children.Add(new TextBlock{Text="Strength (%)"});
  var strength=new Slider{Minimum=1,Maximum=100,Value=20,Width=220};panel.Children.Add(strength);
+ var adaptive=new CheckBox{Content="Only detected raised wrinkles",IsChecked=false,Margin=new Thickness(0,6,0,6)};panel.Children.Add(adaptive);
  var apply=new Button{Content="Apply",IsDefault=true,Margin=new Thickness(0,8,0,0)};panel.Children.Add(apply);apply.Click+=(s,e)=>dialog.DialogResult=true;
  if(dialog.ShowDialog()!=true)return;
+ creatingEditableSurface=true;
  try{
- var next=SurfaceSmoothing.AutoSmoothAdaptive(state.Item1,strength.Value);next.Freeze();
+ double amount=strength.Value;bool selective=adaptive.IsChecked==true;
+ var source=state.Item1.IsFrozen?state.Item1:state.Item1.Clone();if(!source.IsFrozen)source.Freeze();
+ Status.Text="Smoothing editable surface...";
+ var result=await System.Threading.Tasks.Task.Run(()=>{
+  var mesh=selective?SurfaceSmoothing.AutoSmoothAdaptive(source,amount):SurfaceSmoothing.Smooth(source,amount,true);
+  mesh.Freeze();CheckEdit(source,mesh);return (mesh,change:MeasureEdit(source,mesh));
+ });
+ if(!ReferenceEquals(Layers.SelectedItem,row)||!ReferenceEquals(activeMesh,state.Item1)||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> current||!ReferenceEquals(current.Item1,state.Item1)){Status.Text="Smoothing canceled: surface changed";return;}
+ if(result.change.Length==0){Status.Text=selective?"No raised wrinkles detected. Try general smoothing.":"No movable vertices changed. Check mesh connectivity.";return;}
+ var next=result.mesh;
  versions.Add(next,VersionOf(state.Item1) with {Cage=null});
  void Set(MeshGeometry3D mesh){row.Tag=(mesh,state.Item2);if(ReferenceEquals(Layers.SelectedItem,row)){activeMesh=mesh;ClearClean();ResetSurfaceCurve();}RefreshDisplay();Status.Text="Surface smoothing updated";}
  Set(next);editHistory.Record(()=>Set(state.Item1),()=>Set(next));
+ Status.Text=result.change;
  }catch(Exception ex){Status.Text="Auto Smooth failed: "+ex.Message;}
+ finally{creatingEditableSurface=false;}
  }
  void MoveSelectedLayer(DockPanel row,Vector3D worldDelta){
  if(row==null||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> state||worldDelta.LengthSquared<1e-16)return;
