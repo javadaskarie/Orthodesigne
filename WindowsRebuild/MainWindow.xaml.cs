@@ -245,6 +245,9 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  CancelSurfaceTool();
  if(comparingSurface&&name!="Surface Comparison")RefreshDisplay();
  if(name=="Smooth Brush"||name=="Edit Control Points")SurfaceMode(false);
+ if(activeMesh!=null&&VersionOf(activeMesh).Nurbs!=null&&(name=="Smooth Brush"||name=="Smart Smooth - Auto Smooth"||name=="Rebuild Surface"))
+  surfaceHelp.Text="This tool replaces the control net with mesh or SubD geometry. Undo restores the NURBS layer.";
+ else if(name=="Edit Control Points")surfaceHelp.Text="Drag on a patch. For NURBS, Shift+click to enter XYZ offsets in mm. Check G2 after editing.";
  action();
  };surfacePanel.Children.Add(button);}
  SurfaceAction("Select Entire Scan",()=>{SurfaceMode(false);SelectWholeEditableScan();});
@@ -1024,6 +1027,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
   internal DockPanel Row;
   internal MeshGeometry3D Mesh;
   internal Vector3D Dx,Dy;
+  internal Vector3D? Numeric;
   internal readonly System.Collections.Generic.HashSet<int> Seeds=new();
  }
  SurfaceDrag? surfaceDrag;
@@ -1053,7 +1057,44 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
   if(activeMesh==null||(VersionOf(activeMesh).Cage==null&&VersionOf(activeMesh).Nurbs==null)){Status.Text="Rebuild the selected surface first";return;}
   controlArmed=true;
   SurfaceDetail();
-  Status.Text="Drag a patch to move its control point in this view. Esc exits.";
+  Status.Text=VersionOf(activeMesh).Nurbs!=null?"Drag a control or Shift+click for XYZ offsets (mm). Esc exits.":"Drag a patch to move its control point in this view. Esc exits.";
+ }
+ bool NumericControl(SurfaceDrag drag){
+  var w=new Window{Owner=this,Title=$"Control {drag.Control} • model coordinates",SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+  var panel=new StackPanel{Margin=new Thickness(14)};
+  w.Content=panel;
+  var step=new ComboBox{ItemsSource=new[]{"0.1 mm","1 mm","10 mm"},SelectedIndex=1};
+  panel.Children.Add(new TextBlock{Text="Offset step"});
+  panel.Children.Add(step);
+  var fields=new TextBox[3];
+  var point=VersionOf(drag.Mesh).Control(drag.Control);
+  var xyz=new[]{point.X,point.Y,point.Z};
+  for(int i=0;i<3;i++){
+   var line=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,5,0,0)};
+   panel.Children.Add(line);
+   line.Children.Add(new TextBlock{Text=$"{"XYZ"[i]} {xyz[i]:F3} mm",Width=110});
+   var field=fields[i]=new TextBox{Text="0",Width=90};
+   line.Children.Add(field);
+   foreach(int sign in new[]{-1,1}){
+    var b=new Button{Content=sign<0?"−":"+",Width=32};
+    b.Click+=(s,e)=>{
+     if(double.TryParse(field.Text,out double value))
+      field.Text=(value+sign*(step.SelectedIndex==0 ? 0.1 : step.SelectedIndex==1?1:10)).ToString("G14");
+    };
+    line.Children.Add(b);
+   }
+  }
+  var apply=new Button{Content="Apply offsets (mm)",IsDefault=true,Margin=new Thickness(0,10,0,0)};
+  panel.Children.Add(apply);
+  apply.Click+=(s,e)=>{
+   var d=new double[3];
+   for(int i=0;i<3;i++)if(!double.TryParse(fields[i].Text,out d[i])||!double.IsFinite(d[i])){
+    fields[i].Focus();fields[i].SelectAll();return;
+   }
+   drag.Numeric=new Vector3D(d[0],d[1],d[2]);
+   w.DialogResult=true;
+  };
+  return w.ShowDialog()==true&&drag.Numeric.GetValueOrDefault().Length>0;
  }
  bool BeginSurfaceDrag(int view,Point point){
   if(creatingEditableSurface||surfaceDrag!=null||Layers.SelectedItem is not DockPanel row||
@@ -1077,6 +1118,11 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
    }else if(version.Cage==null||(uint)id>=(uint)version.Cage.Points.Length)return false;
    var inv=scanVisuals[view].Transform.Value;
    if(!inv.HasInverse)return false;
+   if(version.Nurbs!=null&&System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Shift)){
+    drag.Control=id;
+    if(NumericControl(drag))FinishSurfaceDrag(drag);
+    return false;
+   }
    var world=inv.Transform(version.Control(id));inv.Invert();
    var forward=cam.LookDirection;forward.Normalize();
    var right=Vector3D.CrossProduct(forward,cam.UpDirection);right.Normalize();
@@ -1092,7 +1138,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
   UpdateSurfaceDrag(drag,point);
   return true;
  }
- static Vector3D ControlOffset(SurfaceDrag drag,Point p)=>drag.Dx*(p.X-drag.Start.X)+drag.Dy*(p.Y-drag.Start.Y);
+ static Vector3D ControlOffset(SurfaceDrag drag,Point p)=>drag.Numeric??drag.Dx*(p.X-drag.Start.X)+drag.Dy*(p.Y-drag.Start.Y);
  void UpdateSurfaceDrag(SurfaceDrag drag,Point point){
   int view=drag.View;var overlay=cleanOverlays[view];
   if(drag.Control>=0){
@@ -1137,7 +1183,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  }
  async void FinishSurfaceDrag(SurfaceDrag drag){
   if(creatingEditableSurface||!ReferenceEquals(activeMesh,drag.Mesh)||drag.Row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> state||!ReferenceEquals(state.Item1,drag.Mesh))return;
-  if(drag.Control>=0?(drag.Last-drag.Start).Length<1:drag.Seeds.Count==0)return;
+  if(drag.Control>=0?(!drag.Numeric.HasValue&&(drag.Last-drag.Start).Length<1):drag.Seeds.Count==0)return;
   creatingEditableSurface=true;
   try{
    var old=VersionOf(drag.Mesh);

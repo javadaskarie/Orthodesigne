@@ -37,3 +37,10 @@ var surface=SubdNurbsConversion.Build(ScanSurfaceProcessing.BuildCage(scan)).Fit
 var b=surface.Display().Bounds;
 Check((b.Location-scan.Bounds.Location).Length<1e-7&&Math.Abs(b.SizeX-30)+Math.Abs(b.SizeY-20)+Math.Abs(b.SizeZ-6)<1e-7,"Create Surface XYZ bounds");
 Check(scan.Positions.Count==4&&scan.TriangleIndices.Count==6&&scan.Positions[2]==new Point3D(31,22,9),"frozen scan retained");
+var flat=Pair(Tile(0,2)).Map(p=>new Point3D(p.X,p.Y,5));
+var fit=flat.FitBounds(new Rect3D(-10,20,30,50,60,0));
+Check(SeamAudit.Run(fit).Passed&&Math.Abs(fit.Display().Bounds.Z-30)<1e-8,"planar dimensions and translation");
+var fan=new NurbsModel(new(){Tile(0,1),Tile(0,1),Tile(0,1),Tile(0,1)},
+ new(){new[]{0,1,2,3},new[]{0,3,4,5},new[]{0,5,6,7},new[]{0,7,8,1}},false);
+var corner=fan.Move(0,new Vector3D(1,2,3));
+Check(corner.Control(0)==corner.Control(32)&&corner.Control(16)==corner.Control(48)&&corner.Control(0)==corner.Control(16),"four-way shared corner");

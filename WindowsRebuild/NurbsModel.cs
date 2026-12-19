@@ -29,7 +29,10 @@ internal sealed record NurbsModel(List<NurbsSurface> Tiles,List<int[]> Faces,boo
   return this with {Tiles=tiles};
  }
  internal NurbsModel FitBounds(Rect3D target){
-  var b=Display().Bounds;
+  // Measure the same grid as Display without building a second triangle mesh.
+  var b=Rect3D.Empty;
+  foreach(var patch in Tiles)
+   for(int i=0;i<=3;i++)for(int j=0;j<=3;j++)b.Union(patch.Evaluate(i/3.0,j/3.0));
   static double Scale(double from,double to){
    if(from<=1e-10 && to<=1e-10)return 1;
    if(from<=1e-10 || to<=1e-10)throw new InvalidOperationException("Surface dimension collapsed");
