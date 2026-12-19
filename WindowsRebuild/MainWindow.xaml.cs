@@ -301,6 +301,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  selected.Clear();for(int i=0;i<activeMesh.Positions.Count;i++)selected.Add(i);
  PreviewClean();
  }
+ readonly System.Collections.Generic.Dictionary<DockPanel,System.Collections.Generic.List<NurbsSurface>> nurbsSurfaceLayers=new();
  DockPanel lastEditableSource,lastEditableCreated;
  async void CreateEditableSurface(){
  if(activeMesh==null||activeMesh.TriangleIndices.Count==0){Status.Text="Select a triangulated scan first";return;}
@@ -316,40 +317,18 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  
  Status.Text="Preparing editable surface...";
  var result=await System.Threading.Tasks.Task.Run(()=>{
- var next=new MeshGeometry3D();
- // Weld only exactly coincident vertices; do not smooth, offset or close the scan.
- var map=new System.Collections.Generic.Dictionary<Point3D,int>();
- var remap=new int[source.Positions.Count];
- var resultColors=new System.Collections.Generic.List<Color?>();
- bool hasColors=colors.Length==source.Positions.Count;
- Array.Fill(remap,-1);
- int MapVertex(int i){
- if(remap[i]>=0)return remap[i];
- var p=source.Positions[i];if(!double.IsFinite(p.X)||!double.IsFinite(p.Y)||!double.IsFinite(p.Z))throw new InvalidDataException("Non-finite scan coordinates");
- if(!map.TryGetValue(p,out int id)){id=next.Positions.Count;map.Add(p,id);next.Positions.Add(p);if(hasColors)resultColors.Add(colors[i]);}return remap[i]=id;
+ var cage=ScanSurfaceProcessing.BuildCage(source);
+ var patches=SubdNurbsConversion.Convert(cage);
+ if(patches.Count==0)throw new InvalidDataException("No NURBS patches generated");
+ var display=new MeshGeometry3D();
+ foreach(var patch in patches){
+  var tile=patch.Tessellate(3,3);
+  int offset=display.Positions.Count;
+  foreach(var p in tile.Positions)display.Positions.Add(p);
+  foreach(int i in tile.TriangleIndices)display.TriangleIndices.Add(offset+i);
  }
- var faces=new System.Collections.Generic.HashSet<(int,int,int)>();
- var t=source.TriangleIndices;if(t.Count%3!=0)throw new InvalidDataException("Invalid triangle list");
- for(int i=0;i<t.Count;i+=3){
- 
- int x=MapVertex(t[i]),y=MapVertex(t[i+1]),z=MapVertex(t[i+2]);
- if(x==y||y==z||z==x)continue;
- if(Vector3D.CrossProduct(next.Positions[y]-next.Positions[x],next.Positions[z]-next.Positions[x]).LengthSquared==0)continue;
- int lo=Math.Min(x,Math.Min(y,z)),hi=Math.Max(x,Math.Max(y,z));int middle=x!=lo&&x!=hi?x:y!=lo&&y!=hi?y:z;if(!faces.Add((lo,middle,hi)))continue;
- next.TriangleIndices.Add(x);next.TriangleIndices.Add(y);next.TriangleIndices.Add(z);
- }
- if(next.TriangleIndices.Count==0)throw new InvalidDataException("No valid surface triangles");
- // Fit an independent editable mesh with a bounded initial geometric relaxation.
- // Keep topology and vertex/color correspondence; the original scan is untouched.
- var fitted=SurfaceSmoothing.Smooth(next,25,true);
- const double maxInitialDeviationMm=0.25;
- for(int i=0;i<next.Positions.Count;i++){
-  var delta=fitted.Positions[i]-next.Positions[i];
-  double length=delta.Length;
-  if(!double.IsFinite(length))throw new InvalidDataException("Invalid fitted surface coordinates");
-  if(length>maxInitialDeviationMm)fitted.Positions[i]=next.Positions[i]+delta*(maxInitialDeviationMm/length);
- }
- fitted.Freeze();return (mesh:fitted,colors:resultColors.ToArray());
+ display.Freeze();
+ return (mesh:display,colors:Array.Empty<Color?>(),patches:patches);
  });
  if(!ReferenceEquals(activeMesh,original)||!ReferenceEquals(Layers.SelectedItem,sourceRow)||revision!=previewRevision||gesture!=cleanGestureVersion){Status.Text="Editable Surface canceled: scan or selection changed";return;}
  var next=result.mesh;var newColors=result.colors;
@@ -357,19 +336,20 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  foreach(var item in Layers.Items)if(item is DockPanel oldRow&&oldRow.Children[0] is System.Windows.Controls.Primitives.ToggleButton eye)visibility.Add((eye,eye.IsChecked));
  void Set(MeshGeometry3D mesh,Color?[] c){ClearClean();activeMesh=mesh;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(c);Properties.Text=(mesh.TriangleIndices.Count/3).ToString("N0")+" triangles";SyncLayerSelection();RefreshDisplay();}
  curvePicking=false;polygonRegion=false;ResetSurfaceCurve();Set(next,newColors);AddLayerRow("Editable Surface",true,true);var created=(DockPanel)Layers.Items[Layers.Items.Count-1];
+ nurbsSurfaceLayers[created]=result.patches;
  lastEditableSource=sourceRow;lastEditableCreated=created;
  var createdEye=(System.Windows.Controls.Primitives.ToggleButton)created.Children[0];
  var afterVisibility=visibility.ConvertAll(entry=>(eye:entry.eye,state:entry.eye.IsChecked));
  void RestoreSurface(bool redo){
  syncingLayers=true;
  try{
- if(redo){if(!Layers.Items.Contains(created))Layers.Items.Add(created);foreach(var entry in afterVisibility)entry.eye.IsChecked=entry.state;createdEye.IsChecked=true;Set(next,newColors);Layers.SelectedItem=created;lastEditableSource=sourceRow;lastEditableCreated=created;}
- else{Layers.Items.Remove(created);foreach(var entry in visibility)entry.eye.IsChecked=entry.state;Set(original,originalColors);if(sourceRow!=null&&Layers.Items.Contains(sourceRow))Layers.SelectedItem=sourceRow;}
+ if(redo){nurbsSurfaceLayers[created]=result.patches;if(!Layers.Items.Contains(created))Layers.Items.Add(created);foreach(var entry in afterVisibility)entry.eye.IsChecked=entry.state;createdEye.IsChecked=true;Set(next,newColors);Layers.SelectedItem=created;lastEditableSource=sourceRow;lastEditableCreated=created;}
+ else{nurbsSurfaceLayers.Remove(created);Layers.Items.Remove(created);foreach(var entry in visibility)entry.eye.IsChecked=entry.state;Set(original,originalColors);if(sourceRow!=null&&Layers.Items.Contains(sourceRow))Layers.SelectedItem=sourceRow;}
  }finally{syncingLayers=false;}
  SyncLayerSelection();RefreshDisplay();Status.Text=redo?"Editable Surface redone":"Editable Surface undone";
  }
  editHistory.Record(()=>RestoreSurface(false),()=>RestoreSurface(true));
- Status.Text="Editable Surface | "+next.Positions.Count.ToString("N0")+" vertices | "+(next.TriangleIndices.Count/3).ToString("N0")+" triangles | no offset";
+ Status.Text="Editable Surface | "+result.patches.Count.ToString("N0")+" NURBS patches | original scan retained";
  }catch(Exception ex){Status.Text="Editable Surface failed: "+ex.Message;}finally{creatingEditableSurface=false;}
  }
  void CancelRepair(){repairCandidate=null;repairSource=null;RefreshDisplay();}
