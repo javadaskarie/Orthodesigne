@@ -332,12 +332,17 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  Status.Text="Preparing editable surface: building cage";
  var progress=new Progress<string>(message=>{if(creatingEditableSurface)Status.Text=message;});
  var result=await System.Threading.Tasks.Task.Run(()=>{
- var cage=ScanSurfaceProcessing.BuildCage(source);
- ((IProgress<string>)progress).Report("Preparing editable surface: fitting NURBS");
+ var timer=System.Diagnostics.Stopwatch.StartNew();
+ var working=ScanSurfaceProcessing.WorkingMesh(source);
+ ((IProgress<string>)progress).Report("Working mesh: "+(working.TriangleIndices.Count/3)+" triangles | "+timer.Elapsed.TotalSeconds.ToString("F1")+" s");
+ var cage=ScanSurfaceProcessing.BuildCage(working);
+ ((IProgress<string>)progress).Report("Preparing editable surface: fitting NURBS | "+timer.Elapsed.TotalSeconds.ToString("F1")+" s");
  var model=SubdNurbsConversion.Build(cage).FitBounds(source.Bounds);
- ((IProgress<string>)progress).Report("Preparing editable surface: generating display");
+ ((IProgress<string>)progress).Report("Preparing editable surface: generating display | "+timer.Elapsed.TotalSeconds.ToString("F1")+" s");
  var display=model.Display();
  if(display.Positions.Count==0||display.TriangleIndices.Count==0)throw new InvalidOperationException("Surface generation returned empty geometry");
+ ((IProgress<string>)progress).Report("Checking surface fidelity");
+ ScanSurfaceProcessing.CheckFidelity(source,display);
  if(!display.IsFrozen)display.Freeze();
  return (mesh:display,colors:Array.Empty<Color?>(),model);
  });
