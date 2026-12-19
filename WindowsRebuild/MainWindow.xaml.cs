@@ -231,7 +231,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  ClearClean();curvePicking=false;polygonRegion=false;ResetSurfaceCurve();editableRegionMode=region;repairMode=false;
  if(region){cleanTool="Box Select";selectThrough=false;}else{cleanTool=savedCleanTool;selectThrough=savedThrough;}
  Activate(region);toggle.IsChecked=false;
- surfaceHelp.Text=region?"Drag a rectangle in any view to select visible scan vertices. Right mouse navigates.":"Select Entire Scan or click the visible scan; red preview means selected. Then click Create Surface.";
+ surfaceHelp.Text=region?"Drag a rectangle in any view to select visible scan vertices. Right mouse navigates.":"Select Entire Scan or click the visible scan; green preview means selected. Then click Create Surface.";
  Status.Text=region?"Editable Surface: select region":"Editable Surface: select entire scan";
  }
  void OpenEditable(){if(tabs.SelectedItem!=surfaceTab)ShowTool(surfaceTab);else editableButton.IsChecked=true;}
@@ -301,8 +301,8 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  bool WholeEditableSelected()=>editableWorkspace&&activeMesh!=null&&ReferenceEquals(wholeEditableMesh,activeMesh)&&ReferenceEquals(wholeEditableRow,Layers.SelectedItem);
  void ShowWholeEditableSelection(){
  if(!WholeEditableSelected()||activeMesh==null)return;
- var red=new EmissiveMaterial(Brushes.Red);red.Freeze();
- var model=new GeometryModel3D(activeMesh,red){BackMaterial=red};
+ var green=new EmissiveMaterial(Brushes.LimeGreen);green.Freeze();
+ var model=new GeometryModel3D(activeMesh,green){BackMaterial=green};
  foreach(var visual in scanVisuals)if(visual!=null)visual.Content=model;
  Status.Text="Entire scan selected | Create Surface";
  }
