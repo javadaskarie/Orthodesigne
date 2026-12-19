@@ -241,7 +241,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  };
  editableButton.Click+=(o,e)=>{if(tabs.SelectedItem==surfaceTab)Navigate();else OpenEditable();};
  void SurfaceAction(string name,Action action){var button=new Button{Content=name,Margin=new Thickness(1,2,1,2),Padding=new Thickness(3)};button.Click+=(o,e)=>{
- if(creatingEditableSurface)return;
+ if(creatingEditableSurface){Status.Text="Surface creation is running; please wait";return;}
  CancelSurfaceTool();
  if(comparingSurface&&name!="Surface Comparison")RefreshDisplay();
  if(name=="Smooth Brush"||name=="Edit Control Points")SurfaceMode(false);
@@ -325,17 +325,23 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  try{
  var original=activeMesh;var source=original.IsFrozen?original:original.Clone();if(!source.IsFrozen)source.Freeze();
  var originalColors=ScanReader.Colors.ToArray();var colors=originalColors;
- var sourceRow=Layers.SelectedItem as DockPanel;
- var revision=previewRevision;var gesture=cleanGestureVersion;
- 
- Status.Text="Preparing editable surface...";
+ var sourceRow=selectedRow;
+ ClearClean();
+ RefreshDisplay();
+ var revision=previewRevision;
+ Status.Text="Preparing editable surface: building cage";
+ var progress=new Progress<string>(message=>{if(creatingEditableSurface)Status.Text=message;});
  var result=await System.Threading.Tasks.Task.Run(()=>{
  var cage=ScanSurfaceProcessing.BuildCage(source);
+ ((IProgress<string>)progress).Report("Preparing editable surface: fitting NURBS");
  var model=SubdNurbsConversion.Build(cage).FitBounds(source.Bounds);
+ ((IProgress<string>)progress).Report("Preparing editable surface: generating display");
  var display=model.Display();
+ if(display.Positions.Count==0||display.TriangleIndices.Count==0)throw new InvalidOperationException("Surface generation returned empty geometry");
+ if(!display.IsFrozen)display.Freeze();
  return (mesh:display,colors:Array.Empty<Color?>(),model);
  });
- if(!ReferenceEquals(activeMesh,original)||!ReferenceEquals(Layers.SelectedItem,sourceRow)||revision!=previewRevision||gesture!=cleanGestureVersion){Status.Text="Editable Surface canceled: scan or selection changed";return;}
+ if(!ReferenceEquals(activeMesh,original)||!ReferenceEquals(Layers.SelectedItem,sourceRow)||revision!=previewRevision){Status.Text="Editable Surface canceled: scan or selection changed";return;}
  var next=result.mesh;var newColors=result.colors;
  var visibility=new System.Collections.Generic.List<(System.Windows.Controls.Primitives.ToggleButton eye,bool? state)>();
  foreach(var item in Layers.Items)if(item is DockPanel oldRow&&oldRow.Children[0] is System.Windows.Controls.Primitives.ToggleButton eye)visibility.Add((eye,eye.IsChecked));
@@ -355,7 +361,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  }
  editHistory.Record(()=>RestoreSurface(false),()=>RestoreSurface(true));
  Status.Text="Editable Surface | "+result.model.Tiles.Count.ToString("N0")+" NURBS patches | "+(result.model.Reconciled?"C2 solver converged":"C2 unconverged, shared edges only")+" | "+NurbsModel.DimensionChange(source.Bounds,next.Bounds);
- }catch(Exception ex){Status.Text="Editable Surface failed: "+ex.Message;}finally{creatingEditableSurface=false;}
+ }catch(Exception ex){Status.Text="Editable Surface failed: "+ex.Message;MessageBox.Show(this,ex.Message,"Create Surface failed",MessageBoxButton.OK,MessageBoxImage.Error);}finally{creatingEditableSurface=false;}
  }
  void CancelRepair(){repairCandidate=null;repairSource=null;RefreshDisplay();}
  void PreviewRepair(int view,System.Collections.Generic.List<Point> path){
