@@ -40,6 +40,6 @@ internal static class SubdNurbsConversion {
    for(int i=0;i<4;i++)for(int j=0;j<4;j++)w[i,j]=1;
    result.Add(new NurbsSurface(p,w,3,3));
   }
-  return result;
+  return PatchContinuity.Reconcile(result,refined.Faces,40,1e-7);
  }
 }
