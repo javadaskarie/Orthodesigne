@@ -76,7 +76,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  for(int i=0;i<4;i++){
  var port=ports[i]; double aspect=Math.Max(.01,port.ActualWidth/Math.Max(1,port.ActualHeight));
  // Only the three empty orthographic views start 20% closer. Import fits its own cameras.
- if(port.Camera is OrthographicCamera oc)oc.Width=2*radius*.98*Math.Min(1,aspect)/1.125*1.35/Math.Pow(1.2,4);
+ if(port.Camera is OrthographicCamera oc)oc.Width=2*radius*.98*Math.Min(1,aspect)/1.125*1.35/Math.Pow(1.2,5);
  else if(port.Camera is PerspectiveCamera pc){
  var dir=directions[i];dir.Normalize();var forward=-dir;
  var right=Vector3D.CrossProduct(forward,pc.UpDirection);right.Normalize();
@@ -313,7 +313,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  if(Layers.SelectedItem is not DockPanel row||row.Children[0] is not System.Windows.Controls.Primitives.ToggleButton eye||eye.IsChecked!=true){Status.Text="Select a visible scan layer first";return;}
  if(selectingClean||deletingClean){Status.Text="Finish the current operation first";return;}
  previewRevision++;selected.Clear();wholeEditableMesh=activeMesh;wholeEditableRow=row;
- try{ShowWholeEditableSelection();}catch(Exception ex){wholeEditableMesh=null;wholeEditableRow=null;RefreshDisplay();Status.Text="Selection failed: "+ex.Message;}
+ try{FitHandTopScale();ShowWholeEditableSelection();}catch(Exception ex){wholeEditableMesh=null;wholeEditableRow=null;RefreshDisplay();Status.Text="Selection failed: "+ex.Message;}
  }
  DockPanel lastEditableSource,lastEditableCreated;
  async void CreateEditableSurface(){
@@ -602,6 +602,13 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
   position=target+dir*distance;ports[i].Camera=new PerspectiveCamera(position,target-position,up,45);
  }else ports[i].Camera=new OrthographicCamera(position,target-position,up,width);
  }
+ FitHandTopScale();
+ }
+ void FitHandTopScale(){
+ if(!upperLimbCandidate||ports[1].Camera is not OrthographicCamera top||ports[2].Camera is not OrthographicCamera front||ports[3].Camera is not OrthographicCamera lateral)return;
+ if(ports[1].ActualWidth<=1||ports[2].ActualWidth<=1||ports[3].ActualWidth<=1)return;
+ double scale=Math.Max(front.Width/ports[2].ActualWidth,lateral.Width/ports[3].ActualWidth);
+ top.Width=Math.Max(top.Width,scale*ports[1].ActualWidth);
  }
  void CorrectHandAlignment(int mode){
  if(!upperLimbCandidate||activeMesh==null){Status.Text="Use Align Hand first";return;}
