@@ -8,18 +8,34 @@ namespace OrthoDesign;
 internal static class SubdNurbsConversion {
  internal static List<NurbsSurface> Convert(ScanSurfaceProcessing.Cage cage)=>Build(cage).Tiles;
  internal static NurbsModel Build(ScanSurfaceProcessing.Cage cage){
-  var refined=ScanSurfaceProcessing.Subdivide(cage);
+  // Large cages already contain curvature-dependent triangle pairing. Avoid
+  // multiplying every face by 3 or 4. A triangular remainder is represented
+  // by a bicubic patch with one collapsed edge; regular C2 is not claimed.
+  bool direct=cage.Faces.Count>2000;
+  var refined=direct?new ScanSurfaceProcessing.Cage():ScanSurfaceProcessing.Subdivide(cage);
+  if(direct){
+   refined.Points.AddRange(cage.Points);
+   foreach(var face in cage.Faces)
+    refined.Faces.Add(face.Length==3?new[]{face[0],face[1],face[2],face[2]}:face);
+  }
   var normals=new Vector3D[refined.Points.Count];
   foreach(var f in refined.Faces){
    var p=refined.Points[f[0]];
    var n=Vector3D.CrossProduct(refined.Points[f[1]]-p,refined.Points[f[2]]-p)
        +Vector3D.CrossProduct(refined.Points[f[2]]-p,refined.Points[f[3]]-p);
-   foreach(int i in f)normals[i]+=n;
+   for(int j=0;j<f.Length;j++)if(j==0||f[j]!=f[j-1])normals[f[j]]+=n;
   }
   for(int i=0;i<normals.Length;i++)if(normals[i].LengthSquared>1e-20)normals[i].Normalize();
   Point3D Handle(int a,int b){
    var p=refined.Points[a];var d=refined.Points[b]-p;var n=normals[a];
-   return p+(d-n*Vector3D.DotProduct(d,n))/3;
+   var tangent=d-n*Vector3D.DotProduct(d,n);
+   // Limit tangent displacement on strongly curved edges, consistently at
+   // both incident patches because handles depend only on endpoint IDs.
+   if(direct && normals[a].LengthSquared>0 && normals[b].LengthSquared>0){
+    double alignment=Math.Clamp(Vector3D.DotProduct(normals[a],normals[b]),0,1);
+    tangent*=0.5+0.5*alignment;
+   }
+   return p+tangent/3;
   }
   var result=new List<NurbsSurface>(refined.Faces.Count);
   foreach(var f in refined.Faces){
@@ -41,6 +57,8 @@ internal static class SubdNurbsConversion {
    for(int i=0;i<4;i++)for(int j=0;j<4;j++)w[i,j]=1;
    result.Add(new NurbsSurface(p,w,3,3));
   }
+  // Shared edge handles give positional continuity without global C2 sweeps.
+  if(direct)return new(result,refined.Faces,false);
   try { return new(PatchContinuity.Reconcile(result,refined.Faces,40,1e-7),refined.Faces,true); }
   catch(PatchContinuity.ConvergenceException){ return new(result,refined.Faces,false); }
  }
