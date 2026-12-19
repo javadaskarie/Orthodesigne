@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../WindowsRebuild/NurbsSurface.cs;../WindowsRebuild/NurbsModel.cs;../WindowsRebuild/SeamAudit.cs;../WindowsRebuild/PatchContinuity.cs;../WindowsRebuild/ScanSurfaceProcessing.cs;../WindowsRebuild/SubdNurbsConversion.cs" />
+  </ItemGroup>
+</Project>

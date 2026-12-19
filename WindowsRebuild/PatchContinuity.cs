@@ -6,7 +6,8 @@ namespace OrthoDesign;
 // Alternating orthogonal projections onto shared parametric C2 constraints.
 // C2 implies G2 only at regular, nondegenerate surface points.
 internal static class PatchContinuity {
- static (int,int) Index(int edge,int k,int depth)=>edge switch {
+ internal sealed class ConvergenceException(string reason):InvalidOperationException(reason) {}
+ internal static (int,int) Index(int edge,int k,int depth)=>edge switch {
   0=>(k,depth),1=>(3-depth,k),2=>(3-k,3-depth),_=>(depth,3-k)
  };
  internal static List<NurbsSurface> Reconcile(List<NurbsSurface> surfaces,List<int[]> faces,int iterations,double tolerance){
@@ -26,10 +27,11 @@ internal static class PatchContinuity {
   // [1,-2,1,-1,2,-1]. First and third rows are not orthogonal;
   // cyclic projection converges to their intersection when feasible.
   double[][] rows={new double[]{1,0,0,-1,0,0},new double[]{-1,1,0,-1,1,0},new double[]{1,-2,1,-1,2,-1}};
+  var ix=new (int f,int u,int v)[6];
   double Sweep(bool change){
    double max=0;
    foreach(var p in pairs)for(int k=0;k<4;k++){
-    var ix=new (int f,int u,int v)[6];
+
     for(int d=0;d<3;d++){var a=Index(p.ea,k,d);var b=Index(p.eb,p.reverse?3-k:k,d);ix[d]=(p.a,a.Item1,a.Item2);ix[d+3]=(p.b,b.Item1,b.Item2);}
     foreach(var row in rows){
      Vector3D residual=new Vector3D();double norm=0;
@@ -42,7 +44,7 @@ internal static class PatchContinuity {
   }
   for(int i=0;i<iterations;i++){Sweep(true);if(Sweep(false)<=tolerance)break;}
   double error=Sweep(false);
-  if(!double.IsFinite(error)||error>tolerance)throw new InvalidOperationException("C2 seam constraints did not converge: "+error.ToString("G6"));
+  if(!double.IsFinite(error)||error>tolerance)throw new ConvergenceException("C2 seam constraints did not converge: "+error.ToString("G6"));
   var result=new List<NurbsSurface>(surfaces.Count);var weights=new double[4,4];
   for(int i=0;i<4;i++)for(int j=0;j<4;j++)weights[i,j]=1;
   foreach(var net in nets)result.Add(new NurbsSurface(net,weights,3,3));

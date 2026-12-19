@@ -6,7 +6,8 @@ namespace OrthoDesign;
 // Approximate SubD-to-NURBS conversion. Shared cubic edge curves guarantee
 // positional continuity; tangent continuity across extraordinary vertices is not guaranteed.
 internal static class SubdNurbsConversion {
- internal static List<NurbsSurface> Convert(ScanSurfaceProcessing.Cage cage){
+ internal static List<NurbsSurface> Convert(ScanSurfaceProcessing.Cage cage)=>Build(cage).Tiles;
+ internal static NurbsModel Build(ScanSurfaceProcessing.Cage cage){
   var refined=ScanSurfaceProcessing.Subdivide(cage);
   var normals=new Vector3D[refined.Points.Count];
   foreach(var f in refined.Faces){
@@ -40,6 +41,7 @@ internal static class SubdNurbsConversion {
    for(int i=0;i<4;i++)for(int j=0;j<4;j++)w[i,j]=1;
    result.Add(new NurbsSurface(p,w,3,3));
   }
-  return PatchContinuity.Reconcile(result,refined.Faces,40,1e-7);
+  try { return new(PatchContinuity.Reconcile(result,refined.Faces,40,1e-7),refined.Faces,true); }
+  catch(PatchContinuity.ConvergenceException){ return new(result,refined.Faces,false); }
  }
 }

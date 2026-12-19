@@ -255,6 +255,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  SurfaceAction("Surface Comparison",CompareEditable);
  SurfaceAction("Rebuild Surface",RebuildEditableSurface);
  SurfaceAction("Edit Control Points",ArmControl);
+ SurfaceAction("Check G2 and Dimensions",AuditSurface);
 
 
 
@@ -301,7 +302,6 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  selected.Clear();for(int i=0;i<activeMesh.Positions.Count;i++)selected.Add(i);
  PreviewClean();
  }
- readonly System.Collections.Generic.Dictionary<DockPanel,System.Collections.Generic.List<NurbsSurface>> nurbsSurfaceLayers=new();
  DockPanel lastEditableSource,lastEditableCreated;
  async void CreateEditableSurface(){
  if(activeMesh==null||activeMesh.TriangleIndices.Count==0){Status.Text="Select a triangulated scan first";return;}
@@ -318,17 +318,9 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  Status.Text="Preparing editable surface...";
  var result=await System.Threading.Tasks.Task.Run(()=>{
  var cage=ScanSurfaceProcessing.BuildCage(source);
- var patches=SubdNurbsConversion.Convert(cage);
- if(patches.Count==0)throw new InvalidDataException("No NURBS patches generated");
- var display=new MeshGeometry3D();
- foreach(var patch in patches){
-  var tile=patch.Tessellate(3,3);
-  int offset=display.Positions.Count;
-  foreach(var p in tile.Positions)display.Positions.Add(p);
-  foreach(int i in tile.TriangleIndices)display.TriangleIndices.Add(offset+i);
- }
- display.Freeze();
- return (mesh:display,colors:Array.Empty<Color?>(),patches:patches);
+ var model=SubdNurbsConversion.Build(cage).FitBounds(source.Bounds);
+ var display=model.Display();
+ return (mesh:display,colors:Array.Empty<Color?>(),model);
  });
  if(!ReferenceEquals(activeMesh,original)||!ReferenceEquals(Layers.SelectedItem,sourceRow)||revision!=previewRevision||gesture!=cleanGestureVersion){Status.Text="Editable Surface canceled: scan or selection changed";return;}
  var next=result.mesh;var newColors=result.colors;
@@ -336,20 +328,20 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  foreach(var item in Layers.Items)if(item is DockPanel oldRow&&oldRow.Children[0] is System.Windows.Controls.Primitives.ToggleButton eye)visibility.Add((eye,eye.IsChecked));
  void Set(MeshGeometry3D mesh,Color?[] c){ClearClean();activeMesh=mesh;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(c);Properties.Text=(mesh.TriangleIndices.Count/3).ToString("N0")+" triangles";SyncLayerSelection();RefreshDisplay();}
  curvePicking=false;polygonRegion=false;ResetSurfaceCurve();Set(next,newColors);AddLayerRow("Editable Surface",true,true);var created=(DockPanel)Layers.Items[Layers.Items.Count-1];
- nurbsSurfaceLayers[created]=result.patches;
+ versions.Add(next,new SurfaceVersion(source,new Vector3D(),null,result.model));
  lastEditableSource=sourceRow;lastEditableCreated=created;
  var createdEye=(System.Windows.Controls.Primitives.ToggleButton)created.Children[0];
  var afterVisibility=visibility.ConvertAll(entry=>(eye:entry.eye,state:entry.eye.IsChecked));
  void RestoreSurface(bool redo){
  syncingLayers=true;
  try{
- if(redo){nurbsSurfaceLayers[created]=result.patches;if(!Layers.Items.Contains(created))Layers.Items.Add(created);foreach(var entry in afterVisibility)entry.eye.IsChecked=entry.state;createdEye.IsChecked=true;Set(next,newColors);Layers.SelectedItem=created;lastEditableSource=sourceRow;lastEditableCreated=created;}
- else{nurbsSurfaceLayers.Remove(created);Layers.Items.Remove(created);foreach(var entry in visibility)entry.eye.IsChecked=entry.state;Set(original,originalColors);if(sourceRow!=null&&Layers.Items.Contains(sourceRow))Layers.SelectedItem=sourceRow;}
+ if(redo){if(!Layers.Items.Contains(created))Layers.Items.Add(created);foreach(var entry in afterVisibility)entry.eye.IsChecked=entry.state;createdEye.IsChecked=true;Set(next,newColors);Layers.SelectedItem=created;lastEditableSource=sourceRow;lastEditableCreated=created;}
+ else{Layers.Items.Remove(created);foreach(var entry in visibility)entry.eye.IsChecked=entry.state;Set(original,originalColors);if(sourceRow!=null&&Layers.Items.Contains(sourceRow))Layers.SelectedItem=sourceRow;}
  }finally{syncingLayers=false;}
  SyncLayerSelection();RefreshDisplay();Status.Text=redo?"Editable Surface redone":"Editable Surface undone";
  }
  editHistory.Record(()=>RestoreSurface(false),()=>RestoreSurface(true));
- Status.Text="Editable Surface | "+result.patches.Count.ToString("N0")+" NURBS patches | original scan retained";
+ Status.Text="Editable Surface | "+result.model.Tiles.Count.ToString("N0")+" NURBS patches | "+(result.model.Reconciled?"C2 solver converged":"C2 unconverged, shared edges only")+" | "+NurbsModel.DimensionChange(source.Bounds,next.Bounds);
  }catch(Exception ex){Status.Text="Editable Surface failed: "+ex.Message;}finally{creatingEditableSurface=false;}
  }
  void CancelRepair(){repairCandidate=null;repairSource=null;RefreshDisplay();}
@@ -990,15 +982,18 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
   return count==0?"":$"{count:N0} vertices moved | max {max:G4} mm";
  }
  Model3D ShowControls(Model3D surface){
-  if(!controlArmed||activeMesh==null||VersionOf(activeMesh).Cage is not QuadSubdivision cage)return surface;
+  if(!controlArmed||activeMesh==null)return surface;
+  var version=VersionOf(activeMesh);
+  int count=version.Nurbs?.Tiles.Count*16??version.Cage?.Points.Length??0;
+  if(count==0)return surface;
   var group=new Model3DGroup();group.Children.Add(surface);
   var dots=new MeshGeometry3D();var b=activeMesh.Bounds;
   double r=Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ))*.0018;
   var x=new Vector3D(r,0,0);var y=new Vector3D(0,r,0);var z=new Vector3D(0,0,r);
   int[] tri={0,2,4,2,1,4,1,3,4,3,0,4,2,0,5,1,2,5,3,1,5,0,3,5};
-  int stride=Math.Max(1,(cage.Points.Length+11999)/12000);
-  for(int i=0;i<cage.Points.Length;i+=stride){
-   var p=activeMesh.Positions[i];int n=dots.Positions.Count;
+  int stride=Math.Max(1,(count+11999)/12000);
+  for(int i=0;i<count;i+=stride){
+   var p=version.Control(i);int n=dots.Positions.Count;
    dots.Positions.Add(p+x);dots.Positions.Add(p-x);dots.Positions.Add(p+y);
    dots.Positions.Add(p-y);dots.Positions.Add(p+z);dots.Positions.Add(p-z);
    foreach(int j in tri)dots.TriangleIndices.Add(n+j);
@@ -1018,7 +1013,9 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  }
  // A mesh version owns its control cage and accumulated object translation.
  // Restoring an old mesh through history also restores its editing state.
- sealed record SurfaceVersion(MeshGeometry3D Reference,Vector3D Offset,QuadSubdivision? Cage);
+ sealed record SurfaceVersion(MeshGeometry3D Reference,Vector3D Offset,QuadSubdivision? Cage,NurbsModel? Nurbs=null){
+  internal Point3D Control(int id)=>Nurbs?.Control(id)??Cage!.Points[id];
+ }
  readonly System.Runtime.CompilerServices.ConditionalWeakTable<MeshGeometry3D,SurfaceVersion> versions=new();
  SurfaceVersion VersionOf(MeshGeometry3D mesh)=>versions.GetValue(mesh,m=>new SurfaceVersion(m,new Vector3D(),null));
  sealed class SurfaceDrag {
@@ -1039,8 +1036,21 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
    System.Windows.Input.Mouse.Capture(null);
   }
  }
+ async void AuditSurface(){
+  var mesh=activeMesh;
+  if(mesh==null||VersionOf(mesh).Nurbs is not NurbsModel model){Status.Text="Select a NURBS layer";return;}
+  creatingEditableSurface=true;
+  try{
+   Status.Text="Checking shared edges...";
+   var audit=await System.Threading.Tasks.Task.Run(()=>SeamAudit.Run(model));
+   if(!ReferenceEquals(mesh,activeMesh))return;
+   Status.Text=audit.ToString();
+   MessageBox.Show(this,audit+"\n"+NurbsModel.DimensionChange(VersionOf(mesh).Reference.Bounds,mesh.Bounds)+
+    "\n9 samples per seam including endpoints. Limits: 0.00001 mm, 0.01°, 0.0001/mm. Singular samples fail.\nXYZ compares display bounds. Use Surface Comparison for local deviations.","NURBS inspection");
+  }catch(Exception ex){Status.Text=ex.Message;}finally{creatingEditableSurface=false;}
+ }
  void ArmControl(){
-  if(activeMesh==null||VersionOf(activeMesh).Cage==null){Status.Text="Rebuild the selected surface first";return;}
+  if(activeMesh==null||(VersionOf(activeMesh).Cage==null&&VersionOf(activeMesh).Nurbs==null)){Status.Text="Rebuild the selected surface first";return;}
   controlArmed=true;
   SurfaceDetail();
   Status.Text="Drag a patch to move its control point in this view. Esc exits.";
@@ -1053,14 +1063,21 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
   if(hit==null){Status.Text="Pick the selected surface in High Detail mode";return false;}
   var drag=new SurfaceDrag{View=view,Row=row,Mesh=state.Item1,Start=point,Last=point};
   if(controlArmed){
-   var cage=VersionOf(drag.Mesh).Cage;
-   if(cage==null){CancelSurfaceTool();Status.Text="Rebuild this mesh before editing controls";return false;}
-   // Every rendered child triangle contains exactly one original cage index.
+   var version=VersionOf(drag.Mesh);
+   if(ports[view].Camera is not ProjectionCamera cam)return false;
    int id=Math.Min(hit.VertexIndex1,Math.Min(hit.VertexIndex2,hit.VertexIndex3));
-   if((uint)id>=(uint)cage.Points.Length||ports[view].Camera is not ProjectionCamera cam)return false;
+   if(version.Nurbs is NurbsModel model){
+    int start=id/16*16;
+    double best=double.PositiveInfinity;
+    for(int j=start;j<start+16;j++){
+     var screen=ProjectClean(view,model.Control(j));
+     if(screen.HasValue&&(screen.Value-point).LengthSquared<best){best=(screen.Value-point).LengthSquared;id=j;}
+    }
+    if(!double.IsFinite(best))return false;
+   }else if(version.Cage==null||(uint)id>=(uint)version.Cage.Points.Length)return false;
    var inv=scanVisuals[view].Transform.Value;
    if(!inv.HasInverse)return false;
-   var world=inv.Transform(cage.Points[id]);inv.Invert();
+   var world=inv.Transform(version.Control(id));inv.Invert();
    var forward=cam.LookDirection;forward.Normalize();
    var right=Vector3D.CrossProduct(forward,cam.UpDirection);right.Normalize();
    var up=Vector3D.CrossProduct(right,forward);
@@ -1080,7 +1097,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
   int view=drag.View;var overlay=cleanOverlays[view];
   if(drag.Control>=0){
    overlay.Children.Clear();
-   var original=VersionOf(drag.Mesh).Cage!.Points[drag.Control];
+   var original=VersionOf(drag.Mesh).Control(drag.Control);
    var from=ProjectClean(view,original)??drag.Start;
    var delta=ControlOffset(drag,point);
    var to=from+(point-drag.Start);
@@ -1131,7 +1148,11 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
    var result=await System.Threading.Tasks.Task.Run(()=>{
     QuadSubdivision? cage=null;
     MeshGeometry3D mesh;
-    if(drag.Control>=0){
+    NurbsModel? edited=null;
+    if(drag.Control>=0&&old.Nurbs is NurbsModel model){
+     edited=model.Move(drag.Control,ControlOffset(drag,drag.Last));
+     mesh=edited.Display();
+    }else if(drag.Control>=0){
      var c=old.Cage!;
      cage=c.WithControl(drag.Control,c.Points[drag.Control]+ControlOffset(drag,drag.Last));
      mesh=cage.Tessellate(1);
@@ -1140,21 +1161,21 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
      mesh.Freeze();
     }
     CheckEdit(source,mesh);
-    return (mesh,cage,change:MeasureEdit(source,mesh));
+    return (mesh,cage,edited,change:MeasureEdit(source,mesh));
    });
    if(!ReferenceEquals(Layers.SelectedItem,drag.Row)||!ReferenceEquals(activeMesh,drag.Mesh)||
       drag.Row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> now||!ReferenceEquals(now.Item1,drag.Mesh)){
     Status.Text="Edit canceled because the surface changed";return;
    }
    if(result.change.Length==0){Status.Text="No vertices moved. Check the brush area and locked boundaries.";return;}
-   versions.Add(result.mesh,old with {Cage=result.cage});
+   versions.Add(result.mesh,old with {Cage=result.cage,Nurbs=result.edited});
    void Set(MeshGeometry3D mesh){
     drag.Row.Tag=(mesh,state.Item2);
     if(ReferenceEquals(Layers.SelectedItem,drag.Row)){activeMesh=mesh;ClearClean();ResetSurfaceCurve();}
     RefreshDisplay();
    }
    Set(result.mesh);editHistory.Record(()=>Set(drag.Mesh),()=>Set(result.mesh));
-   Status.Text=result.change+" | Esc exits";
+   Status.Text=result.change+(result.edited==null?"":" | NURBS edited, recheck G2")+" | Esc exits";
   }catch(Exception ex){Status.Text="Edit canceled: "+ex.Message;}
   finally{creatingEditableSurface=false;}
  }
@@ -1178,7 +1199,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
     var copy=m.Clone();copy.Freeze();return copy;
    }
    var mesh=Snapshot(state.Item1);var reference=Snapshot(version.Reference);
-   Status.Text="Comparing to the original editable surface...";
+   Status.Text="Comparing to the reference scan...";
    var result=await System.Threading.Tasks.Task.Run(()=>{
     var index=new SurfaceTriangleIndex(reference);
     var values=new double[mesh.Positions.Count];double max=0,sum=0;
@@ -1220,7 +1241,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
     for(int j=0;j<points.Length;j++)points[j]+=delta;
     cage=new QuadSubdivision(points,old.Faces);
    }
-   versions.Add(next,version with {Offset=version.Offset+delta,Cage=cage});
+   versions.Add(next,version with {Offset=version.Offset+delta,Cage=cage,Nurbs=version.Nurbs?.Map(p=>p+delta)});
   }
   void Set(MeshGeometry3D mesh){
    row.Tag=(mesh,state.Item2);
@@ -1260,7 +1281,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  return (cage:fit.cage,mesh:fit.cage.Tessellate(1),rms:fit.rms,maximum:fit.maximum);
  });
  if(!Layers.Items.Contains(row)||!ReferenceEquals(Layers.SelectedItem,row)||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> current||!ReferenceEquals(current.Item1,state.Item1)){Status.Text="Rebuild canceled: surface changed";return;}
- versions.Add(result.mesh,VersionOf(state.Item1) with {Cage=result.cage});
+ versions.Add(result.mesh,VersionOf(state.Item1) with {Cage=result.cage,Nurbs=null});
  void Set(MeshGeometry3D mesh,Color?[] colors){row.Tag=(mesh,colors);if(ReferenceEquals(Layers.SelectedItem,row)){activeMesh=mesh;ClearClean();ResetSurfaceCurve();}RefreshDisplay();}
  var colors=Array.Empty<Color?>();Set(result.mesh,colors);editHistory.Record(()=>Set(state.Item1,state.Item2),()=>Set(result.mesh,colors));
  if(edit.IsChecked==true)ArmControl();
@@ -1289,7 +1310,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  if(!ReferenceEquals(Layers.SelectedItem,row)||!ReferenceEquals(activeMesh,state.Item1)||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> current||!ReferenceEquals(current.Item1,state.Item1)){Status.Text="Smoothing canceled: surface changed";return;}
  if(result.change.Length==0){Status.Text=selective?"No raised wrinkles detected. Try general smoothing.":"No movable vertices changed. Check mesh connectivity.";return;}
  var next=result.mesh;
- versions.Add(next,VersionOf(state.Item1) with {Cage=null});
+ versions.Add(next,VersionOf(state.Item1) with {Cage=null,Nurbs=null});
  void Set(MeshGeometry3D mesh){row.Tag=(mesh,state.Item2);if(ReferenceEquals(Layers.SelectedItem,row)){activeMesh=mesh;ClearClean();ResetSurfaceCurve();}RefreshDisplay();Status.Text="Surface smoothing updated";}
  Set(next);editHistory.Record(()=>Set(state.Item1),()=>Set(next));
  Status.Text=result.change;
