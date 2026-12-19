@@ -4,7 +4,7 @@ using System.Windows.Media.Media3D;
 namespace OrthoDesign;
 internal static class SurfaceSmoothing {
  // Detect small-scale normal residuals against a broader local reference.
- // Only outward residuals are candidates; anatomical identity cannot be inferred from geometry alone.
+ // Signed residuals cover raised and depressed features; anatomy cannot be inferred from geometry alone.
  // Multiscale candidate detector: derive physical scales from local mesh spacing.
  internal static MeshGeometry3D AutoSmoothAdaptive(MeshGeometry3D source,double strength){
  if(!double.IsFinite(strength)||strength<0||strength>100)throw new ArgumentOutOfRangeException(nameof(strength));
@@ -34,11 +34,11 @@ internal static class SurfaceSmoothing {
  double det=n*sxx-sx*sx;return n<8||det<=1e-9?double.NaN:(sy*sxx-sx*sxy)/det;
  }
  double a=Estimate(2,5),b=Estimate(4,8);
- if(!double.IsFinite(a)||!double.IsFinite(b)||a<=0||b<=0||Math.Min(a,b)<.5*Math.Max(a,b))continue;
- displacement[i]=Math.Min(a,b)*strength/100;
+ if(!double.IsFinite(a)||!double.IsFinite(b)||a*b<=0||Math.Min(Math.Abs(a),Math.Abs(b))<.5*Math.Max(Math.Abs(a),Math.Abs(b)))continue;
+ displacement[i]=Math.Sign(a)*Math.Min(Math.Abs(a),Math.Abs(b))*strength/100;
  }
  var result=source.Clone();
- for(int i=0;i<p.Count;i++){if(displacement[i]<=0)continue;double sum=displacement[i];int n=1;foreach(int j in adj[i]){sum+=displacement[j];n++;}result.Positions[i]=p[i]-normals[i]*Math.Min(displacement[i],sum/n);}
+ for(int i=0;i<p.Count;i++){if(displacement[i]==0)continue;double sum=displacement[i];int n=1;foreach(int j in adj[i]){if(Math.Sign(displacement[j])==Math.Sign(displacement[i]))sum+=displacement[j];n++;}result.Positions[i]=p[i]-normals[i]*(Math.Sign(displacement[i])*Math.Min(Math.Abs(displacement[i]),Math.Abs(sum/n)));}
  result.Normals.Clear();return result;
  }
  internal static MeshGeometry3D AutoSmooth(MeshGeometry3D source,double strength,double radiusMm,double maxCorrectionMm){
@@ -105,12 +105,12 @@ internal static class SurfaceSmoothing {
  foreach(int j in neighbors[i]){var v=p[j]-p[i];double w=1/Math.Max(v.Length,1e-6);delta+=v*w;sum+=w;}
  delta/=sum;
  double local=1;
- if(preserveAnatomy){double mean=0;foreach(int j in neighbors[i])mean+=(p[j]-p[i]).Length;mean/=neighbors[i].Count;local=1/(1+16*delta.LengthSquared/Math.Max(mean*mean,1e-12));}
+ if(preserveAnatomy){double mean=0;foreach(int j in neighbors[i])mean+=(p[j]-p[i]).Length;mean/=neighbors[i].Count;local=Math.Max(.35,1/(1+4*delta.LengthSquared/Math.Max(mean*mean,1e-12)));}
  q[i]=p[i]+delta*(factor*weights[i]*local);
  }p=q;
  }
  // Scale the last pair continuously. Retain a net smoothing step even at low strength.
- double pairs=strength/12.5;
+ double pairs=strength/5.0;
  for(int i=0;i<pairs;i++){
   double fraction=Math.Min(1,pairs-i);
   Pass(.48*fraction);
