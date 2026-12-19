@@ -301,7 +301,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  bool WholeEditableSelected()=>editableWorkspace&&activeMesh!=null&&ReferenceEquals(wholeEditableMesh,activeMesh)&&ReferenceEquals(wholeEditableRow,Layers.SelectedItem);
  void ShowWholeEditableSelection(){
  if(!WholeEditableSelected()||activeMesh==null)return;
- var green=new EmissiveMaterial(Brushes.LimeGreen);green.Freeze();
+ var green=new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(75,175,90)));green.Freeze();
  var model=new GeometryModel3D(activeMesh,green){BackMaterial=green};
  foreach(var visual in scanVisuals)if(visual!=null)visual.Content=model;
  Status.Text="Entire scan selected | Create Surface";
