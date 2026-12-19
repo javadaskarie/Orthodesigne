@@ -339,7 +339,17 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  next.TriangleIndices.Add(x);next.TriangleIndices.Add(y);next.TriangleIndices.Add(z);
  }
  if(next.TriangleIndices.Count==0)throw new InvalidDataException("No valid surface triangles");
- next.Freeze();return (mesh:next,colors:resultColors.ToArray());
+ // Fit an independent editable mesh with a bounded initial geometric relaxation.
+ // Keep topology and vertex/color correspondence; the original scan is untouched.
+ var fitted=SurfaceSmoothing.Smooth(next,25,true);
+ const double maxInitialDeviationMm=0.25;
+ for(int i=0;i<next.Positions.Count;i++){
+  var delta=fitted.Positions[i]-next.Positions[i];
+  double length=delta.Length;
+  if(!double.IsFinite(length))throw new InvalidDataException("Invalid fitted surface coordinates");
+  if(length>maxInitialDeviationMm)fitted.Positions[i]=next.Positions[i]+delta*(maxInitialDeviationMm/length);
+ }
+ fitted.Freeze();return (mesh:fitted,colors:resultColors.ToArray());
  });
  if(!ReferenceEquals(activeMesh,original)||!ReferenceEquals(Layers.SelectedItem,sourceRow)||revision!=previewRevision||gesture!=cleanGestureVersion){Status.Text="Editable Surface canceled: scan or selection changed";return;}
  var next=result.mesh;var newColors=result.colors;
