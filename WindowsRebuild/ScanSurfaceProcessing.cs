@@ -38,6 +38,25 @@ internal static class ScanSurfaceProcessing {
   }
   throw new InvalidOperationException("Could not simplify scan safely to the surface budget; repair or reduce the scan first.");
  }
+ // Conservative bidirectional vertex proximity screen, not a certified Hausdorff bound.
+ internal static void CheckFidelity(MeshGeometry3D source,MeshGeometry3D result){
+  var b=source.Bounds;double tolerance=Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ))*0.01;
+  if(tolerance<=0)throw new InvalidOperationException("Invalid source dimensions");
+  (long,long,long) Cell(Point3D p)=>((long)Math.Floor((p.X-b.X)/tolerance),(long)Math.Floor((p.Y-b.Y)/tolerance),(long)Math.Floor((p.Z-b.Z)/tolerance));
+  void Check(MeshGeometry3D from,MeshGeometry3D to){
+   var grid=new Dictionary<(long,long,long),List<Point3D>>();
+   foreach(var p in to.Positions){var k=Cell(p);if(!grid.TryGetValue(k,out var list))grid[k]=list=new List<Point3D>();list.Add(p);}
+   double limit=tolerance*tolerance;
+   foreach(var p in from.Positions){var k=Cell(p);bool found=false;
+    for(int x=-1;x<=1&&!found;x++)for(int y=-1;y<=1&&!found;y++)for(int z=-1;z<=1&&!found;z++){
+     if(!grid.TryGetValue((k.Item1+x,k.Item2+y,k.Item3+z),out var list))continue;
+     foreach(var q in list)if((p-q).LengthSquared<=limit){found=true;break;}
+    }
+    if(!found)throw new InvalidOperationException("Surface fidelity check failed: vertex deviation exceeds 1% of scan extent. Original scan preserved.");
+   }
+  }
+  Check(source,result);Check(result,source);
+ }
  internal static Cage BuildCage(MeshGeometry3D mesh){
   var c=new Cage();var ids=new Dictionary<Point3D,int>();var remap=new int[mesh.Positions.Count];
   for(int i=0;i<remap.Length;i++){var p=mesh.Positions[i];if(!double.IsFinite(p.X)||!double.IsFinite(p.Y)||!double.IsFinite(p.Z))throw new InvalidOperationException("Invalid scan coordinate");if(!ids.TryGetValue(p,out int id)){id=c.Points.Count;ids.Add(p,id);c.Points.Add(p);}remap[i]=id;}
