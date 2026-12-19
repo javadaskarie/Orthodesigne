@@ -44,3 +44,17 @@ var fan=new NurbsModel(new(){Tile(0,1),Tile(0,1),Tile(0,1),Tile(0,1)},
  new(){new[]{0,1,2,3},new[]{0,3,4,5},new[]{0,5,6,7},new[]{0,7,8,1}},false);
 var corner=fan.Move(0,new Vector3D(1,2,3));
 Check(corner.Control(0)==corner.Control(32)&&corner.Control(16)==corner.Control(48)&&corner.Control(0)==corner.Control(16),"four-way shared corner");
+
+foreach(double bend in new[]{0.0,0.15,0.5}){
+ var dense=new MeshGeometry3D();const int n=100;
+ for(int y=0;y<=n;y++)for(int x=0;x<=n;x++)dense.Positions.Add(new Point3D(x,y,bend*10*Math.Sin(x*.04)*Math.Cos(y*.04)));
+ for(int y=0;y<n;y++)for(int x=0;x<n;x++){int i=y*(n+1)+x;foreach(int k in new[]{i,i+1,i+n+2,i,i+n+2,i+n+1})dense.TriangleIndices.Add(k);}
+ dense.Freeze();var timer=System.Diagnostics.Stopwatch.StartNew();
+ var reduced=ScanSurfaceProcessing.WorkingMesh(dense);
+ Check(reduced.TriangleIndices.Count/3<=12000&&dense.TriangleIndices.Count==60000,"working mesh budget and original retained");
+ Console.WriteLine("Reduction bend="+bend+" elapsed ms="+timer.ElapsedMilliseconds);
+ ScanSurfaceProcessing.CheckFidelity(dense,dense);
+ var displaced=dense.Clone();for(int i=0;i<displaced.Positions.Count;i++)displaced.Positions[i]+=new Vector3D(0,0,10);
+ bool rejected=false;try{ScanSurfaceProcessing.CheckFidelity(dense,displaced);}catch(InvalidOperationException){rejected=true;}
+ Check(rejected,"fidelity rejects displaced geometry");
+}
