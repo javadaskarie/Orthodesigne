@@ -333,18 +333,29 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  var progress=new Progress<string>(message=>{if(creatingEditableSurface)Status.Text=message;});
  var result=await System.Threading.Tasks.Task.Run(()=>{
  var timer=System.Diagnostics.Stopwatch.StartNew();
- var working=ScanSurfaceProcessing.WorkingMesh(source);
- ((IProgress<string>)progress).Report("Working mesh: "+(working.TriangleIndices.Count/3)+" triangles | "+timer.Elapsed.TotalSeconds.ToString("F1")+" s");
+ int sourceCount=source.TriangleIndices.Count/3;
+ int target=Math.Min(50000,sourceCount);
+ while(true){
+ var working=ScanSurfaceProcessing.WorkingMesh(source,target,count=>((IProgress<string>)progress).Report("Simplifying scan: "+count.ToString("N0")+" triangles | "+timer.Elapsed.TotalSeconds.ToString("F1")+" s"));
+ int actual=working.TriangleIndices.Count/3;
+ if(actual>120000)throw new InvalidOperationException("Too many protected mesh features for the editable surface budget. Original scan preserved.");
+ ((IProgress<string>)progress).Report("Working mesh: "+actual.ToString("N0")+" triangles | "+timer.Elapsed.TotalSeconds.ToString("F1")+" s");
  var cage=ScanSurfaceProcessing.BuildCage(working);
  ((IProgress<string>)progress).Report("Preparing editable surface: fitting NURBS | "+timer.Elapsed.TotalSeconds.ToString("F1")+" s");
  var model=SubdNurbsConversion.Build(cage).FitBounds(source.Bounds);
  ((IProgress<string>)progress).Report("Preparing editable surface: generating display | "+timer.Elapsed.TotalSeconds.ToString("F1")+" s");
  var display=model.Display();
  if(display.Positions.Count==0||display.TriangleIndices.Count==0)throw new InvalidOperationException("Surface generation returned empty geometry");
- ((IProgress<string>)progress).Report("Checking surface fidelity");
- ScanSurfaceProcessing.CheckFidelity(source,display);
+ ((IProgress<string>)progress).Report("Checking surface fidelity | "+timer.Elapsed.TotalSeconds.ToString("F1")+" s");
+ try{
+ double deviation=ScanSurfaceProcessing.CheckFidelity(source,display);
  if(!display.IsFrozen)display.Freeze();
- return (mesh:display,colors:Array.Empty<Color?>(),model);
+ return (mesh:display,colors:Array.Empty<Color?>(),model,deviation,elapsed:timer.Elapsed.TotalSeconds);
+ }catch(ScanSurfaceProcessing.FidelityException) when(actual<sourceCount&&target<Math.Min(sourceCount,100000)){
+ target=Math.Min(sourceCount,Math.Min(100000,target*2));
+ ((IProgress<string>)progress).Report("Refining surface to preserve scan detail: "+target.ToString("N0")+" triangles");
+ }
+ }
  });
  if(!ReferenceEquals(activeMesh,original)||!ReferenceEquals(Layers.SelectedItem,sourceRow)||revision!=previewRevision){Status.Text="Editable Surface canceled: scan or selection changed";return;}
  var next=result.mesh;var newColors=result.colors;
@@ -365,7 +376,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  SyncLayerSelection();RefreshDisplay();Status.Text=redo?"Editable Surface redone":"Editable Surface undone";
  }
  editHistory.Record(()=>RestoreSurface(false),()=>RestoreSurface(true));
- Status.Text="Editable Surface | "+result.model.Tiles.Count.ToString("N0")+" NURBS patches | "+(result.model.Reconciled?"C2 solver converged":"C2 unconverged, shared edges only")+" | "+NurbsModel.DimensionChange(source.Bounds,next.Bounds);
+ Status.Text="Editable Surface | "+result.model.Tiles.Count.ToString("N0")+" NURBS patches | "+(result.model.Reconciled?"C2 solver converged":"C2 unconverged, shared edges only")+" | sampled deviation "+result.deviation.ToString("F3")+" mm | "+result.elapsed.ToString("F1")+" s | "+NurbsModel.DimensionChange(source.Bounds,next.Bounds);
  }catch(Exception ex){Status.Text="Editable Surface failed: "+ex.Message;MessageBox.Show(this,ex.Message,"Create Surface failed",MessageBoxButton.OK,MessageBoxImage.Error);}finally{creatingEditableSurface=false;}
  }
  void CancelRepair(){repairCandidate=null;repairSource=null;RefreshDisplay();}

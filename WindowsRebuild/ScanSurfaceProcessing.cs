@@ -17,45 +17,36 @@ internal static class ScanSurfaceProcessing {
   if(n==0)throw new InvalidOperationException("Empty neighborhood");
   return new Point3D(x/n,y/n,z/n);
  }
- // Reduce only a working copy; keep disconnected or sharply differing normal groups separate.
- internal static MeshGeometry3D WorkingMesh(MeshGeometry3D mesh,int target=12000){
-  if(mesh.TriangleIndices.Count/3<=target)return mesh;
-  var bounds=mesh.Bounds;double extent=Math.Max(bounds.SizeX,Math.Max(bounds.SizeY,bounds.SizeZ));
-  if(extent<=0)throw new InvalidOperationException("Empty scan bounds");
-  var normals=new Vector3D[mesh.Positions.Count];var t=mesh.TriangleIndices;
-  for(int i=0;i<t.Count;i+=3){int a=t[i],b=t[i+1],c=t[i+2];var n=Vector3D.CrossProduct(mesh.Positions[b]-mesh.Positions[a],mesh.Positions[c]-mesh.Positions[a]);normals[a]+=n;normals[b]+=n;normals[c]+=n;}
-  for(int i=0;i<normals.Length;i++)if(normals[i].LengthSquared>1e-20)normals[i].Normalize();
-  double step=extent/Math.Sqrt(target);
-  for(int attempt=0;attempt<12;attempt++,step*=1.45){
-   var ids=new Dictionary<(long,long,long,int,int,int),int>();var sums=new List<Vector3D>();var counts=new List<int>();var map=new int[normals.Length];
-   for(int i=0;i<map.Length;i++){var p=mesh.Positions[i];var n=normals[i];var key=((long)Math.Floor((p.X-bounds.X)/step),(long)Math.Floor((p.Y-bounds.Y)/step),(long)Math.Floor((p.Z-bounds.Z)/step),(int)Math.Round(n.X*2),(int)Math.Round(n.Y*2),(int)Math.Round(n.Z*2));if(!ids.TryGetValue(key,out int id)){id=sums.Count;ids.Add(key,id);sums.Add(new Vector3D());counts.Add(0);}map[i]=id;sums[id]+=new Vector3D(p.X,p.Y,p.Z);counts[id]++;}
-   var result=new MeshGeometry3D();for(int i=0;i<sums.Count;i++){var p=sums[i]/counts[i];result.Positions.Add(new Point3D(p.X,p.Y,p.Z));}
-   var seen=new HashSet<(int,int,int)>();var edgeCounts=new Dictionary<(int,int),int>();bool valid=true;
-   for(int i=0;i<t.Count;i+=3){int a=map[t[i]],b=map[t[i+1]],c=map[t[i+2]];if(a==b||b==c||c==a)continue;int lo=Math.Min(a,Math.Min(b,c)),hi=Math.Max(a,Math.Max(b,c));if(!seen.Add((lo,a+b+c-lo-hi,hi)))continue;
-    foreach(var k in new[]{Key(a,b),Key(b,c),Key(c,a)}){edgeCounts.TryGetValue(k,out int count);edgeCounts[k]=count+1;if(count>=2)valid=false;}
-    result.TriangleIndices.Add(a);result.TriangleIndices.Add(b);result.TriangleIndices.Add(c);}
-   if(valid&&result.TriangleIndices.Count>0&&result.TriangleIndices.Count/3<=target){result.Freeze();return result;}
-  }
-  throw new InvalidOperationException("Could not simplify scan safely to the surface budget; repair or reduce the scan first.");
- }
- // Conservative bidirectional vertex proximity screen, not a certified Hausdorff bound.
- internal static void CheckFidelity(MeshGeometry3D source,MeshGeometry3D result){
-  var b=source.Bounds;double tolerance=Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ))*0.01;
+ // Work only on a private copy; preserve the original scan and its boundaries.
+ internal static MeshGeometry3D WorkingMesh(MeshGeometry3D mesh,int target=50000,Action<int>? progress=null)
+  =>TopologyDecimator.Reduce(mesh,target,progress);
+ // Bidirectional point-to-triangle sampling. Unlike vertex proximity,
+ // this does not reject a planar surface merely because its vertices are sparse.
+ // This is a sampled deviation measurement, not a certified Hausdorff bound.
+ internal static double CheckFidelity(MeshGeometry3D source,MeshGeometry3D result){
+  var b=source.Bounds;double tolerance=Math.Min(1.0,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ))*0.01);
   if(tolerance<=0)throw new InvalidOperationException("Invalid source dimensions");
-  (long,long,long) Cell(Point3D p)=>((long)Math.Floor((p.X-b.X)/tolerance),(long)Math.Floor((p.Y-b.Y)/tolerance),(long)Math.Floor((p.Z-b.Z)/tolerance));
+  double maximum=0;double limit=tolerance*tolerance;
   void Check(MeshGeometry3D from,MeshGeometry3D to){
-   var grid=new Dictionary<(long,long,long),List<Point3D>>();
-   foreach(var p in to.Positions){var k=Cell(p);if(!grid.TryGetValue(k,out var list))grid[k]=list=new List<Point3D>();list.Add(p);}
-   double limit=tolerance*tolerance;
-   foreach(var p in from.Positions){var k=Cell(p);bool found=false;
-    for(int x=-1;x<=1&&!found;x++)for(int y=-1;y<=1&&!found;y++)for(int z=-1;z<=1&&!found;z++){
-     if(!grid.TryGetValue((k.Item1+x,k.Item2+y,k.Item3+z),out var list))continue;
-     foreach(var q in list)if((p-q).LengthSquared<=limit){found=true;break;}
-    }
-    if(!found)throw new InvalidOperationException("Surface fidelity check failed: vertex deviation exceeds 1% of scan extent. Original scan preserved.");
+   var index=new SurfaceTriangleIndex(to);
+   void Sample(Point3D p){
+    double d=(p-index.Closest(p)).LengthSquared;
+    if(!double.IsFinite(d)||d>limit)
+     throw new FidelityException($"Surface deviation exceeds {tolerance:F3} mm. Original scan preserved.");
+    maximum=Math.Max(maximum,d);
+   }
+   int step=Math.Max(1,from.Positions.Count/100000);
+   for(int i=0;i<from.Positions.Count;i+=step)Sample(from.Positions[i]);
+   int faces=from.TriangleIndices.Count/3;step=Math.Max(1,faces/20000);
+   for(int i=0;i<faces;i+=step){
+    var a=from.Positions[from.TriangleIndices[3*i]];var c=from.Positions[from.TriangleIndices[3*i+1]];var d=from.Positions[from.TriangleIndices[3*i+2]];
+    Sample(a+((c-a)+(d-a))/3);
    }
   }
-  Check(source,result);Check(result,source);
+  Check(source,result);Check(result,source);return Math.Sqrt(maximum);
+ }
+ internal sealed class FidelityException:InvalidOperationException{
+  internal FidelityException(string message):base(message){}
  }
  internal static Cage BuildCage(MeshGeometry3D mesh){
   var c=new Cage();var ids=new Dictionary<Point3D,int>();var remap=new int[mesh.Positions.Count];
@@ -100,3 +91,4 @@ internal static class ScanSurfaceProcessing {
   return output;
  }
 }
+
