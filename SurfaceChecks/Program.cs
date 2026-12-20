@@ -155,3 +155,15 @@ Check(Math.Abs(rebuild.Mesh.Bounds.SizeX-fair.mesh.Bounds.SizeX)+Math.Abs(rebuil
 Console.WriteLine($"Rebuilt {rebuild.Model.Tiles.Count:N0} patches | maximum {rebuild.Deviation:F4} mm | retained density {rebuild.RetainedDensity}");
 var movedAfterFair=fair.model.Move(0,new Vector3D(0,0,.1));
 Check(movedAfterFair.Control(0)!=fair.model.Control(0)&&movedAfterFair.Display().Positions.Count==fair.mesh.Positions.Count,"NURBS controls remain editable after smoothing");
+
+// Regression: raw STL-like duplicate/degenerate faces must not block Create Surface.
+var rawDirty=new MeshGeometry3D();foreach(var pt in new[]{new Point3D(0,0,0),new Point3D(10,0,0),new Point3D(10,10,0),new Point3D(0,10,0),new Point3D(0,0,0)})rawDirty.Positions.Add(pt);
+foreach(int id in new[]{0,1,2,4,2,3,4,1,2,0,4,1})rawDirty.TriangleIndices.Add(id);rawDirty.Freeze();
+var prepared=ScanSurfaceProcessing.PrepareEditableMesh(rawDirty);
+Check(prepared.Positions.Count==4&&prepared.TriangleIndices.Count==6&&rawDirty.TriangleIndices.Count==12,"Create Surface cleans duplicate and degenerate faces without altering raw scan");
+var flatRegion=Grid(4,1);var paths=new MeshSurfacePaths(flatRegion);
+// Four internal grid edges enclose one cell; extraction seed chooses the intended side.
+var patch=paths.ExtractAt(new[]{6,7,12,11,6},flatRegion.Positions[6]+((flatRegion.Positions[7]-flatRegion.Positions[6])+(flatRegion.Positions[12]-flatRegion.Positions[6]))/3);
+Check(patch.TriangleIndices.Count==6,"Closed internal boundary extracts only selected cell");
+var offsetPatch=SurfaceGeometry.Offset(patch,2);
+for(int i=0;i<patch.Positions.Count;i++)Check(Math.Abs((offsetPatch.Positions[i]-patch.Positions[i]).Length-2)<1e-8,"Region offset distance in millimeters");

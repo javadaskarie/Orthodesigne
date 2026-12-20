@@ -10,7 +10,7 @@ internal static class SurfaceRebuilder {
  internal static Result Rebuild(MeshGeometry3D source,NurbsModel? previous,double density,Action<string>? progress=null){
   if(!double.IsFinite(density)||density<=0||density>1)throw new ArgumentException("Invalid rebuild density.");
   NurbsConnectivity? connected=previous==null?null:new NurbsConnectivity(previous,source);
-  var reference=connected?.ConnectedMesh()??source;
+  var reference=connected?.ConnectedMesh()??ScanSurfaceProcessing.PrepareEditableMesh(source);
   int count=reference.TriangleIndices.Count/3;
   if(count==0)throw new InvalidOperationException("The selected surface has no triangles.");
   int baseCount=connected==null?count:connected.Coarse().triangles.Length/3;
@@ -28,6 +28,7 @@ internal static class SurfaceRebuilder {
     double error=ScanSurfaceProcessing.CheckFidelity(reference,mesh);
     return new(model,mesh,error,working.TriangleIndices.Count/3,false);
    }catch(ScanSurfaceProcessing.FidelityException){if(target>=ceiling)break;target=Math.Min(ceiling,target*2);}
+   catch(InvalidOperationException) when(previous!=null){break;}
   }
   if(connected!=null&&previous!=null){
    // If the requested density loses shape, refit every existing bicubic

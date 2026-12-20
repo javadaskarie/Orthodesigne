@@ -5,7 +5,7 @@
     <UseWPF>true</UseWPF>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../WindowsRebuild/NurbsSurface.cs;../WindowsRebuild/NurbsModel.cs;../WindowsRebuild/SeamAudit.cs;../WindowsRebuild/PatchContinuity.cs;../WindowsRebuild/ScanSurfaceProcessing.cs;../WindowsRebuild/SubdNurbsConversion.cs;../WindowsRebuild/TopologyDecimator.cs;../WindowsRebuild/SurfaceTriangleIndex.cs;../WindowsRebuild/NurbsConnectivity.cs;../WindowsRebuild/SurfaceFairing.cs;../WindowsRebuild/SurfaceRebuilder.cs" />
+    <Compile Include="../WindowsRebuild/NurbsSurface.cs;../WindowsRebuild/NurbsModel.cs;../WindowsRebuild/SeamAudit.cs;../WindowsRebuild/PatchContinuity.cs;../WindowsRebuild/ScanSurfaceProcessing.cs;../WindowsRebuild/SubdNurbsConversion.cs;../WindowsRebuild/TopologyDecimator.cs;../WindowsRebuild/SurfaceTriangleIndex.cs;../WindowsRebuild/NurbsConnectivity.cs;../WindowsRebuild/SurfaceFairing.cs;../WindowsRebuild/SurfaceRebuilder.cs;../WindowsRebuild/MeshSurfacePaths.cs;../WindowsRebuild/SurfaceGeometry.cs;../WindowsRebuild/SurfaceSmoothing.cs" />
   </ItemGroup>
 </Project>
 

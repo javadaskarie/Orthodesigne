@@ -1,8 +1,8 @@
 name: Windows Rhino rebuild
 on:
   push:
-    branches: [windows-rhino-rebuild, windows-rhino-v33, windows-rhino-v34, windows-rhino-v35, windows-rhino-v36, windows-v2-editable-surface]
-    paths: ['WindowsRebuild/**', '.github/workflows/windows-rhino-rebuild.yml']
+    branches: [windows-rhino-rebuild, windows-rhino-v33, windows-rhino-v34, windows-rhino-v35, windows-rhino-v36, windows-v2-editable-surface, windows-surface-workflow]
+    paths: ['WindowsRebuild/**', 'SurfaceChecks/**', '.github/workflows/windows-rhino-rebuild.yml']
 jobs:
   build:
     runs-on: windows-latest
@@ -37,7 +37,7 @@ jobs:
           [Setup]
           AppId=OrthoDesign.Windows
           AppName=OrthoDesign
-          AppVersion=36.4
+          AppVersion=36.5
           SetupIconFile=WindowsRebuild\Assets\OrthoDesign.ico
           UninstallDisplayIcon={app}\OrthoDesign.exe
           DefaultDirName={localappdata}\Programs\OrthoDesign

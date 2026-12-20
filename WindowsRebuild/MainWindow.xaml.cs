@@ -55,7 +55,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  Brush ActiveLayerBrush()=>LayerBrush(Layers.SelectedItem as DockPanel);
  readonly ModelVisual3D[] scanVisuals=new ModelVisual3D[4]; readonly Point3D scanCenter=new Point3D(0,0,0); Matrix3D baseAlignment=Matrix3D.Identity; Quaternion orientation=Quaternion.Identity; bool scanLoaded; 
  readonly Viewport3D[] ports=new Viewport3D[4]; readonly TextBlock[] viewLabels=new TextBlock[4]; readonly Vector3D[] directions={new(1,-1,1),new(0,0,1),new(0,-1,0),new(1,0,0)};
- public MainWindow(){InitializeComponent(); Title="Orthodesign"; SetupEditingToolbar(); SetupCleanPanel(); Layers.SelectionChanged+=(o,e)=>SelectLayer(); SetupBranding(); string[] names={"Perspective","Top","Front","Lateral"}; for(int i=0;i<4;i++){var panel=new DockPanel{Background=Brushes.Black,Margin=new Thickness(2)}; var label=new TextBlock{Text=names[i],Background=(Brush)Resources["ChromeFace"],Padding=new Thickness(5)}; viewLabels[i]=label; int viewIndex=i; label.MouseLeftButtonDown+=(sender,args)=>{if(args.ClickCount==2){ToggleView(viewIndex);args.Handled=true;}}; if(i==0){DockPanel.SetDock(label,Dock.Top);panel.Children.Add(label);}else{int index=i; var header=new DockPanel(); var toggle=new Button{Content=new System.Windows.Shapes.Polygon{Points=new PointCollection{new Point(0,0),new Point(10,0),new Point(5,6)},Fill=Brushes.Black,Stretch=Stretch.None,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center},Width=24,Background=Brushes.LightGray,ToolTip="Select view"}; DockPanel.SetDock(toggle,Dock.Right);header.Children.Add(toggle);header.Children.Add(label); var menu=new ContextMenu(); string[] choices=i==1?new[]{"Top","Bottom"}:i==2?new[]{"Front","Back"}:new[]{"Lateral","Medial"}; foreach(string choice in choices){var item=new MenuItem{Header=choice};item.Click+=(sender,args)=>SetView(index,choice);menu.Items.Add(item);}toggle.Click+=(sender,args)=>{menu.PlacementTarget=toggle;menu.IsOpen=true;};DockPanel.SetDock(header,Dock.Top);panel.Children.Add(header);}ports[i]=new Viewport3D{ClipToBounds=true};ports[i].MouseLeftButtonDown+=(sender,args)=>{if(args.ClickCount==2){ToggleView(viewIndex);args.Handled=true;}};var navigationSurface=new Grid{Background=Brushes.Transparent};navigationSurface.Children.Add(ports[i]);panel.Children.Add(navigationSurface); WireNavigation(panel,viewIndex,navigationSurface);Grid.SetRow(panel,i/2);Grid.SetColumn(panel,i%2);Views.Children.Add(panel);var dir=directions[i];dir.Normalize();var pos=new Point3D()+dir*1400;ports[i].Camera=i==0?new PerspectiveCamera(pos,-dir*1400,ViewUp(i),45):new OrthographicCamera(pos,-dir*1400,ViewUp(i),1000);}SetupGridMenu();UpdateGrids();Loaded+=(s,e)=>FitStartupGrid();}
+ public MainWindow(){InitializeComponent(); Title="Orthodesign"; SetupEditingToolbar(); SetupCleanPanel(); Layers.SelectionChanged+=(o,e)=>SelectLayer(); SetupBranding(); string[] names={"Perspective","Top","Front","Lateral"}; for(int i=0;i<4;i++){var panel=new DockPanel{Background=Brushes.Black,Margin=new Thickness(2)}; var label=new TextBlock{Text=names[i],Background=(Brush)Resources["ChromeFace"],Padding=new Thickness(5)}; viewLabels[i]=label; int viewIndex=i; label.MouseLeftButtonDown+=(sender,args)=>{if(args.ClickCount==2&&!curvePicking&&!regionExtractArmed){ToggleView(viewIndex);args.Handled=true;}}; if(i==0){DockPanel.SetDock(label,Dock.Top);panel.Children.Add(label);}else{int index=i; var header=new DockPanel(); var toggle=new Button{Content=new System.Windows.Shapes.Polygon{Points=new PointCollection{new Point(0,0),new Point(10,0),new Point(5,6)},Fill=Brushes.Black,Stretch=Stretch.None,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center},Width=24,Background=Brushes.LightGray,ToolTip="Select view"}; DockPanel.SetDock(toggle,Dock.Right);header.Children.Add(toggle);header.Children.Add(label); var menu=new ContextMenu(); string[] choices=i==1?new[]{"Top","Bottom"}:i==2?new[]{"Front","Back"}:new[]{"Lateral","Medial"}; foreach(string choice in choices){var item=new MenuItem{Header=choice};item.Click+=(sender,args)=>SetView(index,choice);menu.Items.Add(item);}toggle.Click+=(sender,args)=>{menu.PlacementTarget=toggle;menu.IsOpen=true;};DockPanel.SetDock(header,Dock.Top);panel.Children.Add(header);}ports[i]=new Viewport3D{ClipToBounds=true};ports[i].MouseLeftButtonDown+=(sender,args)=>{if(args.ClickCount==2&&!curvePicking&&!regionExtractArmed){ToggleView(viewIndex);args.Handled=true;}};var navigationSurface=new Grid{Background=Brushes.Transparent};navigationSurface.Children.Add(ports[i]);panel.Children.Add(navigationSurface); WireNavigation(panel,viewIndex,navigationSurface);Grid.SetRow(panel,i/2);Grid.SetColumn(panel,i%2);Views.Children.Add(panel);var dir=directions[i];dir.Normalize();var pos=new Point3D()+dir*1400;ports[i].Camera=i==0?new PerspectiveCamera(pos,-dir*1400,ViewUp(i),45):new OrthographicCamera(pos,-dir*1400,ViewUp(i),1000);}SetupGridMenu();UpdateGrids();Loaded+=(s,e)=>FitStartupGrid();}
 
 
  void SetupBranding(){
@@ -146,13 +146,15 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  if(surfaceDrag!=null){e.Handled=true;return;}
  if(editableWorkspace&&e.ChangedButton==System.Windows.Input.MouseButton.Left){
   if(comparingSurface||creatingEditableSurface){e.Handled=true;return;}
+  if(regionExtractArmed){e.Handled=true;objectPickStart=null;dragging=false;ExtractRegionAt(i,e.GetPosition(port));return;}
+  if(polygonRegion&&curvePicking&&e.ClickCount==1){e.Handled=true;objectPickStart=null;dragging=false;PickSurface(i,e.GetPosition(port));return;}
   if(controlArmed||smoothBrushArmed){
    e.Handled=true;objectPickStart=null;dragging=false;
    if(BeginSurfaceDrag(i,e.GetPosition(port))&&!navigationSurface.CaptureMouse())CancelSurfaceTool();
    return;
   }
  }
- if(polygonRegion&&curvePicking&&!cleaning&&curveEditMode==0&&e.ChangedButton==System.Windows.Input.MouseButton.Left&&e.ClickCount==2){objectPickStart=null;dragging=false;try{if(!curveClosed){if(curveControls.Count<3)throw new InvalidOperationException("At least three points are required");CloseSurfaceCurve();CreateLivePanel();}}catch(Exception ex){Status.Text=ex.Message;}e.Handled=true;return;}if(curvePicking&&!cleaning&&curveEditMode==3&&e.ChangedButton==System.Windows.Input.MouseButton.Left){if(!PickCurveAxis(i,e.GetPosition(port))){curveMoveIndex=-1;if(!PickDisplayedControl(i,e.GetPosition(port)))PickCurveVertex(i,e.GetPosition(port));}Guide(e.GetPosition(port));curveDrag=false;e.Handled=true;return;}if(!cleaning&&!curvePicking&&e.ChangedButton==System.Windows.Input.MouseButton.Left&&HitLayer(i,e.GetPosition(port)) is DockPanel hitRow){Layers.SelectedItem=hitRow;movingRow=hitRow;moveStart=scanVisuals[i].Transform;moveDelta=new Vector3D();last=e.GetPosition(port);navigationSurface.CaptureMouse();e.Handled=true;return;}if(e.ChangedButton==System.Windows.Input.MouseButton.Middle||e.ChangedButton==System.Windows.Input.MouseButton.Right||e.ChangedButton==System.Windows.Input.MouseButton.Left){last=e.GetPosition(port);objectPickStart=!cleaning&&e.ChangedButton==System.Windows.Input.MouseButton.Left?last:(Point?)null;dragging=true;orbit=i==0&&e.ChangedButton!=System.Windows.Input.MouseButton.Middle;navigationSurface.CaptureMouse();}};
+ if(polygonRegion&&curvePicking&&!cleaning&&curveEditMode==0&&e.ChangedButton==System.Windows.Input.MouseButton.Left&&e.ClickCount==2){objectPickStart=null;dragging=false;try{if(CurveHit(i,e.GetPosition(port))==null)throw new InvalidOperationException("Double-click the rebuilt surface to close the boundary.");if(!curveClosed){if(curveControls.Count<3)throw new InvalidOperationException("At least three points are required");CloseSurfaceCurve();}Status.Text="Boundary closed | Create Region Surface, then click the side to keep";}catch(Exception ex){Status.Text=ex.Message;}e.Handled=true;return;}if(curvePicking&&!cleaning&&curveEditMode==3&&e.ChangedButton==System.Windows.Input.MouseButton.Left){if(!PickCurveAxis(i,e.GetPosition(port))){curveMoveIndex=-1;if(!PickDisplayedControl(i,e.GetPosition(port)))PickCurveVertex(i,e.GetPosition(port));}Guide(e.GetPosition(port));curveDrag=false;e.Handled=true;return;}if(!cleaning&&!curvePicking&&e.ChangedButton==System.Windows.Input.MouseButton.Left&&HitLayer(i,e.GetPosition(port)) is DockPanel hitRow){Layers.SelectedItem=hitRow;movingRow=hitRow;moveStart=scanVisuals[i].Transform;moveDelta=new Vector3D();last=e.GetPosition(port);navigationSurface.CaptureMouse();e.Handled=true;return;}if(e.ChangedButton==System.Windows.Input.MouseButton.Middle||e.ChangedButton==System.Windows.Input.MouseButton.Right||e.ChangedButton==System.Windows.Input.MouseButton.Left){last=e.GetPosition(port);objectPickStart=!cleaning&&e.ChangedButton==System.Windows.Input.MouseButton.Left?last:(Point?)null;dragging=true;orbit=i==0&&e.ChangedButton!=System.Windows.Input.MouseButton.Middle;navigationSurface.CaptureMouse();}};
  navigationSurface.AddHandler(UIElement.MouseMoveEvent,new System.Windows.Input.MouseEventHandler((o,e)=>{SyncGesture();var pointer=e.GetPosition(port);long now=Environment.TickCount64;if(now-lastGuideTick<16)return;lastGuideTick=now;
  if(surfaceDrag is SurfaceDrag activeDrag&&activeDrag.View==i){UpdateSurfaceDrag(activeDrag,pointer);e.Handled=true;return;}
  if(movingRow!=null){if(port.Camera is ProjectionCamera camera){var forward=camera.LookDirection;double distance=forward.Length;forward.Normalize();var right=Vector3D.CrossProduct(forward,camera.UpDirection);right.Normalize();var up=Vector3D.CrossProduct(right,forward);double scale=(camera is OrthographicCamera oc?oc.Width:2*distance*Math.Tan(((PerspectiveCamera)camera).FieldOfView*Math.PI/360))/Math.Max(1,port.ActualWidth);var d=pointer-last;moveDelta=(right*d.X-up*d.Y)*scale;var m=moveStart.Value;m.Translate(moveDelta);var t=new MatrixTransform3D(m);t.Freeze();foreach(var visual in scanVisuals)if(visual!=null)visual.Transform=t;}e.Handled=true;return;}if(curveDrag){Guide(pointer);e.Handled=true;return;}if(selecting){if((pointer-stroke[stroke.Count-1]).LengthSquared>=16){stroke.Add(pointer);Guide(pointer);if(!repairMode&&cleanTool=="Brush"&&!selectingClean)SelectClean(i,stroke);}e.Handled=true;return;}if(!dragging){Guide(pointer);return;}var p=e.GetPosition(port);Move(p.X-last.X,p.Y-last.Y,orbit);last=p;}),true);
@@ -242,12 +244,13 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  editableButton.Click+=(o,e)=>{if(tabs.SelectedItem==surfaceTab)Navigate();else OpenEditable();};
  void SurfaceAction(string name,Action action){var button=new Button{Content=name,Margin=new Thickness(1,2,1,2),Padding=new Thickness(3)};button.Click+=(o,e)=>{
  if(creatingEditableSurface){Status.Text="Surface creation is running; please wait";return;}
- CancelSurfaceTool();
+ if(name!="Create Region Surface"&&name!="Clear Boundary")CancelSurfaceTool();
  if(comparingSurface&&name!="Surface Comparison")RefreshDisplay();
- if(name=="Smooth Brush"||name=="Edit Control Points")SurfaceMode(false);
+ if(name=="Smooth Brush"||name=="Insert Points"||name=="Shape Surface")SurfaceMode(false);
  if(activeMesh!=null&&VersionOf(activeMesh).Nurbs!=null&&(name=="Smooth Brush"||name=="Smart Smooth - Auto Smooth"||name=="Rebuild Surface"))
   surfaceHelp.Text="This tool preserves editable NURBS. Undo restores the previous surface.";
- else if(name=="Edit Control Points")surfaceHelp.Text="Drag on a patch. For NURBS, Shift+click to enter XYZ offsets in mm. Check G2 after editing.";
+ else if(name=="Insert Points")surfaceHelp.Text="Click the rebuilt surface; right drag to orbit. Double-click to close. Then create a region surface.";
+ else if(name=="Shape Surface")surfaceHelp.Text="Drag a control or Shift+click for signed XYZ displacement (mm).";
  action();
  };surfacePanel.Children.Add(button);}
  SurfaceAction("Select Entire Scan",()=>{SurfaceMode(false);SelectWholeEditableScan();});
@@ -257,8 +260,11 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  SurfaceAction("Align to Origin",AlignEditable);
  SurfaceAction("Surface Comparison",CompareEditable);
  SurfaceAction("Rebuild Surface",RebuildEditableSurface);
- SurfaceAction("Edit Control Points",ArmControl);
- SurfaceAction("Check G2 and Dimensions",AuditSurface);
+ SurfaceAction("Shape Surface",ArmControl);
+ SurfaceAction("Insert Points",ArmBoundary);
+ SurfaceAction("Clear Boundary",()=>{ResetSurfaceCurve();regionExtractArmed=false;curvePicking=polygonRegion;Status.Text="Boundary cleared; click to start again";});
+ SurfaceAction("Create Region Surface",ArmRegionExtraction);
+ SurfaceAction("Offset Surface",OffsetRegion);
 
 
 
@@ -329,41 +335,19 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  ClearClean();
  RefreshDisplay();
  var revision=previewRevision;
- Status.Text="Preparing editable surface: building cage";
- var progress=new Progress<string>(message=>{if(creatingEditableSurface)Status.Text=message;});
+ Status.Text="Preparing editable surface: repairing triangles";
  var result=await System.Threading.Tasks.Task.Run(()=>{
- var timer=System.Diagnostics.Stopwatch.StartNew();
- int sourceCount=source.TriangleIndices.Count/3;
- int target=Math.Min(50000,sourceCount);
- while(true){
- var working=ScanSurfaceProcessing.WorkingMesh(source,target,count=>((IProgress<string>)progress).Report("Simplifying scan: "+count.ToString("N0")+" triangles | "+timer.Elapsed.TotalSeconds.ToString("F1")+" s"));
- int actual=working.TriangleIndices.Count/3;
- if(actual>120000)throw new InvalidOperationException("Too many protected mesh features for the editable surface budget. Original scan preserved.");
- ((IProgress<string>)progress).Report("Working mesh: "+actual.ToString("N0")+" triangles | "+timer.Elapsed.TotalSeconds.ToString("F1")+" s");
- var cage=ScanSurfaceProcessing.BuildCage(working);
- ((IProgress<string>)progress).Report("Preparing editable surface: fitting NURBS | "+timer.Elapsed.TotalSeconds.ToString("F1")+" s");
- var model=SubdNurbsConversion.Build(cage).FitBounds(source.Bounds);
- ((IProgress<string>)progress).Report("Preparing editable surface: generating display | "+timer.Elapsed.TotalSeconds.ToString("F1")+" s");
- var display=model.Display();
- if(display.Positions.Count==0||display.TriangleIndices.Count==0)throw new InvalidOperationException("Surface generation returned empty geometry");
- ((IProgress<string>)progress).Report("Checking surface fidelity | "+timer.Elapsed.TotalSeconds.ToString("F1")+" s");
- try{
- double deviation=ScanSurfaceProcessing.CheckFidelity(source,display);
- if(!display.IsFrozen)display.Freeze();
- return (mesh:display,colors:Array.Empty<Color?>(),model,deviation,elapsed:timer.Elapsed.TotalSeconds);
- }catch(ScanSurfaceProcessing.FidelityException) when(actual<sourceCount&&target<Math.Min(sourceCount,100000)){
- target=Math.Min(sourceCount,Math.Min(100000,target*2));
- ((IProgress<string>)progress).Report("Refining surface to preserve scan detail: "+target.ToString("N0")+" triangles");
- }
- }
+  var timer=System.Diagnostics.Stopwatch.StartNew();
+  var mesh=ScanSurfaceProcessing.PrepareEditableMesh(source);
+  return (mesh,colors:Array.Empty<Color?>(),elapsed:timer.Elapsed.TotalSeconds);
  });
  if(!ReferenceEquals(activeMesh,original)||!ReferenceEquals(Layers.SelectedItem,sourceRow)||revision!=previewRevision){Status.Text="Editable Surface canceled: scan or selection changed";return;}
  var next=result.mesh;var newColors=result.colors;
  var visibility=new System.Collections.Generic.List<(System.Windows.Controls.Primitives.ToggleButton eye,bool? state)>();
  foreach(var item in Layers.Items)if(item is DockPanel oldRow&&oldRow.Children[0] is System.Windows.Controls.Primitives.ToggleButton eye)visibility.Add((eye,eye.IsChecked));
  void Set(MeshGeometry3D mesh,Color?[] c){ClearClean();activeMesh=mesh;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(c);Properties.Text=(mesh.TriangleIndices.Count/3).ToString("N0")+" triangles";SyncLayerSelection();RefreshDisplay();}
+ versions.Add(next,new SurfaceVersion(source,new Vector3D(),null));
  curvePicking=false;polygonRegion=false;ResetSurfaceCurve();Set(next,newColors);AddLayerRow("Editable Surface",true,true);var created=(DockPanel)Layers.Items[Layers.Items.Count-1];
- versions.Add(next,new SurfaceVersion(source,new Vector3D(),null,result.model));
  lastEditableSource=sourceRow;lastEditableCreated=created;
  var createdEye=(System.Windows.Controls.Primitives.ToggleButton)created.Children[0];
  var afterVisibility=visibility.ConvertAll(entry=>(eye:entry.eye,state:entry.eye.IsChecked));
@@ -376,7 +360,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  SyncLayerSelection();RefreshDisplay();Status.Text=redo?"Editable Surface redone":"Editable Surface undone";
  }
  editHistory.Record(()=>RestoreSurface(false),()=>RestoreSurface(true));
- Status.Text="Editable Surface | "+result.model.Tiles.Count.ToString("N0")+" NURBS patches | "+(result.model.Reconciled?"C2 solver converged":"C2 unconverged, shared edges only")+" | sampled deviation "+result.deviation.ToString("F3")+" mm | "+result.elapsed.ToString("F1")+" s | "+NurbsModel.DimensionChange(source.Bounds,next.Bounds);
+ Status.Text=$"Editable Surface | {next.TriangleIndices.Count/3:N0} triangles | {result.elapsed:F1} s | Smooth before Rebuild Surface";
  }catch(Exception ex){Status.Text="Editable Surface failed: "+ex.Message;MessageBox.Show(this,ex.Message,"Create Surface failed",MessageBoxButton.OK,MessageBoxImage.Error);}finally{creatingEditableSurface=false;}
  }
  void CancelRepair(){repairCandidate=null;repairSource=null;RefreshDisplay();}
@@ -554,7 +538,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  Add("⊕ Align Scan","Align and center scan at world origin",RecenterCurrent,3);
  foreach(UIElement child in bar.Children){if(child is Button b){b.Height=32;b.Margin=new Thickness(3,2,3,2);b.Padding=new Thickness(7,2,7,2);b.VerticalAlignment=VerticalAlignment.Center;}else if(child is ComboBox combo){combo.Height=32;combo.VerticalAlignment=VerticalAlignment.Center;}}
  PreviewKeyDown+=(s,e)=>{
- if(e.Key==System.Windows.Input.Key.Escape&&(controlArmed||smoothBrushArmed||comparingSurface)){
+ if(e.Key==System.Windows.Input.Key.Escape&&(controlArmed||smoothBrushArmed||comparingSurface||polygonRegion||regionExtractArmed)){
   CancelSurfaceTool();RefreshDisplay();Status.Text="Surface tool closed";e.Handled=true;return;
  }
  if(surfaceDrag!=null)return;
@@ -785,7 +769,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  if(curveMesh==null||curveVertices.Count==0||scanVisuals[0]==null)return;
  var mesh=new MeshGeometry3D();double radius=Math.Max(.08,Math.Max(curveMesh.Bounds.SizeX,Math.Max(curveMesh.Bounds.SizeY,curveMesh.Bounds.SizeZ))*.00065);
  void Tube(Point3D a,Point3D b){var d=b-a;if(d.LengthSquared<1e-16)return;d.Normalize();var u=Vector3D.CrossProduct(d,Math.Abs(d.Z)<.9?new Vector3D(0,0,1):new Vector3D(0,1,0));u.Normalize();var v=Vector3D.CrossProduct(d,u);int start=mesh.Positions.Count;for(int j=0;j<8;j++){double angle=j*Math.PI/4;var offset=radius*(Math.Cos(angle)*u+Math.Sin(angle)*v);mesh.Positions.Add(a+offset);mesh.Positions.Add(b+offset);}for(int j=0;j<8;j++){int x=start+2*j,y=start+2*((j+1)%8);foreach(int k in new[]{x,y,x+1,y,y+1,x+1})mesh.TriangleIndices.Add(k);}}
- var displayedCurve=curvePreview??curveVertices;var displayPositions=CurveDisplayPositions(displayedCurve);double phase=0,dash=radius*8,period=dash*1.7;for(int j=1;j<displayedCurve.Count;j++){var a=displayPositions[j-1];var delta=displayPositions[j]-a;double length=delta.Length;if(length<1e-12)continue;double x=0;while(x<length-1e-12){double step=Math.Min(length-x,(phase<dash?dash:period)-phase);if(step<1e-12){phase=phase<dash?dash:0;continue;}if(phase<dash)Tube(a+delta*(x/length),a+delta*((x+step)/length));x+=step;phase=(phase+step)%period;}}
+ var displayedCurve=curvePreview??curveVertices;var displayPositions=CurveDisplayPositions(displayedCurve);double phase=0,dash=radius*8,period=dash*1.7;for(int j=1;j<displayedCurve.Count;j++){var a=displayPositions[j-1];var delta=displayPositions[j]-a;if(polygonRegion){Tube(a,displayPositions[j]);continue;}double length=delta.Length;if(length<1e-12)continue;double x=0;while(x<length-1e-12){double step=Math.Min(length-x,(phase<dash?dash:period)-phase);if(step<1e-12){phase=phase<dash?dash:0;continue;}if(phase<dash)Tube(a+delta*(x/length),a+delta*((x+step)/length));x+=step;phase=(phase+step)%period;}}
  var mat=new EmissiveMaterial(Brushes.LimeGreen);var model=new Model3DGroup();model.Children.Add(new GeometryModel3D(mesh,mat){BackMaterial=mat});var markers=new MeshGeometry3D();foreach(int id in curveControls){var p=CurvePosition(id);double q=radius*3;int n=markers.Positions.Count;foreach(var d in new[]{new Vector3D(q,0,0),new Vector3D(-q,0,0),new Vector3D(0,q,0),new Vector3D(0,-q,0),new Vector3D(0,0,q),new Vector3D(0,0,-q)})markers.Positions.Add(p+d);foreach(int k in new[]{0,2,4,2,1,4,1,3,4,3,0,4,2,0,5,1,2,5,3,1,5,0,3,5})markers.TriangleIndices.Add(n+k);}var markerMat=new DiffuseMaterial(Brushes.Black);if(curveShowPoints)model.Children.Add(new GeometryModel3D(markers,markerMat){BackMaterial=markerMat});model.Freeze();for(int i=0;i<4;i++){if(ports[i]==null||scanVisuals[i]==null)continue;curveVisuals[i]=new ModelVisual3D{Content=model,Transform=scanVisuals[i].Transform};ports[i].Children.Add(curveVisuals[i]);}
  }
  readonly System.Collections.Generic.List<int> curveStops=new();
@@ -919,6 +903,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  VisualTreeHelper.HitTest(ports[view],null,result=>{
  if(result is RayMeshGeometry3DHitTestResult hit&&ReferenceEquals(hit.VisualHit,scanVisuals[view])&&ReferenceEquals(hit.MeshHit,activeMesh)&&(nearest==null||hit.DistanceToRayOrigin<nearest.DistanceToRayOrigin))nearest=hit;
  return HitTestResultBehavior.Continue;},new PointHitTestParameters(point));
+ if(polygonRegion&&nearest!=null&&!ReferenceEquals(HitLayer(view,point),Layers.SelectedItem))return null;
  return nearest;
  }
  MeshSurfacePaths guidePaths;
@@ -966,7 +951,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  var nearest=CurveHit(view,point);
  if(nearest==null)return;
  if(curvePreview!=null){curvePreview=null;RefreshCurveVisual();}
- if(!ReferenceEquals(curveSourceMesh,activeMesh)){ResetSurfaceCurve();curveSourceMesh=activeMesh;curveMesh=RefineCurveReference(activeMesh);curvePaths=new MeshSurfacePaths(curveMesh);if(polygonRegion)curveSmoothStrength=.8;}
+ if(!ReferenceEquals(curveSourceMesh,activeMesh)){ResetSurfaceCurve();curveSourceMesh=activeMesh;var reference=VersionOf(activeMesh).Nurbs is NurbsModel model?new NurbsConnectivity(model,activeMesh).ConnectedMesh():activeMesh;curveMesh=RefineCurveReference(reference);curvePaths=new MeshSurfacePaths(curveMesh);if(polygonRegion)curveSmoothStrength=0;}
  if(curveClosed&&curveEditMode==0)return;
  int v=nearest.VertexWeight1>=nearest.VertexWeight2&&nearest.VertexWeight1>=nearest.VertexWeight3?nearest.VertexIndex1:nearest.VertexWeight2>=nearest.VertexWeight3?nearest.VertexIndex2:nearest.VertexIndex3;
  try{
@@ -1024,11 +1009,12 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
   return count==0?"":$"{count:N0} vertices moved | max {max:G4} mm";
  }
  Model3D ShowControls(Model3D surface){
-  if(!controlArmed||activeMesh==null)return surface;
-  var version=VersionOf(activeMesh);
+  if(activeMesh==null||!versions.TryGetValue(activeMesh,out var version))return surface;
   int count=version.Nurbs?.Tiles.Count*16??version.Cage?.Points.Length??0;
   if(count==0)return surface;
   var group=new Model3DGroup();group.Children.Add(surface);
+  if(version.Nurbs!=null&&displayMode!="Mesh"&&displayMode!="Point Cloud")group.Children.Add(UvGrid(activeMesh,version.Nurbs));
+  if(!controlArmed){group.Freeze();return group;}
   var dots=new MeshGeometry3D();var b=activeMesh.Bounds;
   double r=Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ))*.0018;
   var x=new Vector3D(r,0,0);var y=new Vector3D(0,r,0);var z=new Vector3D(0,0,r);
@@ -1073,7 +1059,9 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  SurfaceDrag? surfaceDrag;
  bool controlArmed;
  void CancelSurfaceTool(){
-  bool hideControls=controlArmed;controlArmed=smoothBrushArmed=false;if(hideControls)RefreshDisplay();
+  bool hideControls=controlArmed;controlArmed=smoothBrushArmed=false;
+  if(regionExtractArmed||polygonRegion){regionExtractArmed=false;polygonRegion=false;curvePicking=false;ResetSurfaceCurve();}
+  if(hideControls)RefreshDisplay();
   if(surfaceDrag is SurfaceDrag drag){
    surfaceDrag=null;
    cleanOverlays[drag.View].Children.Clear();
@@ -1262,7 +1250,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
     RefreshDisplay();
    }
    Set(result.mesh);editHistory.Record(()=>Set(drag.Mesh),()=>Set(result.mesh));
-   Status.Text=result.change+(result.edited==null?"":" | NURBS edited, recheck G2")+" | Esc exits";
+   Status.Text=result.change+(result.edited==null?"":" | NURBS edited")+" | Esc exits";
   }catch(Exception ex){Status.Text="Edit canceled: "+ex.Message;}
   finally{creatingEditableSurface=false;}
  }
@@ -1339,7 +1327,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  }
  void PickSurface(int view,Point point){
 
- if(curvePicking){PickCurveVertex(view,point);if(polygonRegion&&curveClosed&&panelReference==null){try{CreateLivePanel();}catch(Exception ex){Status.Text=ex.Message;}}return;}
+ if(curvePicking){PickCurveVertex(view,point);return;}
  var target=HitLayer(view,point);if(target==null)return;
  Layers.SelectedItem=target;Status.Text=editableSurfaceLayers.Contains(target)?"Editable surface selected":"Scan selected";
  }
@@ -1411,7 +1399,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  var inv=scanVisuals[0].Transform.Value;if(!inv.HasInverse)return;inv.Invert();TranslateLayer(row,state,inv.Transform(worldDelta));}
  void MoveLayerByAxis(){if(Layers.SelectedItem is not DockPanel row||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]>){Status.Text="Select a scan or surface layer first";return;}var w=new Window{Title="Move selected object (mm)",Owner=this,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner};var panel=new StackPanel{Margin=new Thickness(12)};w.Content=panel;var inputs=new TextBox[3];for(int j=0;j<3;j++){panel.Children.Add(new TextBlock{Text=new[]{"X","Y","Z"}[j]+" offset (mm)"});inputs[j]=new TextBox{Text="0",Width=140};panel.Children.Add(inputs[j]);}var ok=new Button{Content="Move",Margin=new Thickness(0,8,0,0),IsDefault=true};ok.Click+=(o,e)=>{var v=new double[3];for(int j=0;j<3;j++)if(!double.TryParse(inputs[j].Text,out v[j])||!double.IsFinite(v[j])){Status.Text="Enter valid offsets";return;}w.DialogResult=true;MoveSelectedLayer(row,new Vector3D(v[0],v[1],v[2]));};panel.Children.Add(ok);w.ShowDialog();}
  void SyncLayerSelection(){if(syncingLayers)return;syncingLayers=true;try{foreach(var item in Layers.Items)if(item is DockPanel row&&row.Tag is ValueTuple<MeshGeometry3D,Color?[]> state&&ReferenceEquals(state.Item1,activeMesh)){Layers.SelectedItem=row;break;}}finally{syncingLayers=false;}}
- void SelectLayer(){if(syncingLayers||Layers.SelectedItem is not DockPanel row||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> state)return;if(polygonRegion&&!ReferenceEquals(activeMesh,state.Item1)){curvePicking=false;polygonRegion=false;ResetSurfaceCurve();}previewRevision++;ResetCleanGuides();wholeEditableMesh=null;wholeEditableRow=null;selected.Clear();repairSource=null;activeMesh=state.Item1;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(state.Item2);Properties.Text=activeMesh.TriangleIndices.Count==0?activeMesh.Positions.Count.ToString("N0")+" points":(activeMesh.TriangleIndices.Count/3).ToString("N0")+" triangles";RefreshDisplay();Status.Text="Layer selected";}
+ void SelectLayer(){if(syncingLayers||Layers.SelectedItem is not DockPanel row||row.Tag is not ValueTuple<MeshGeometry3D,Color?[]> state)return;if(!ReferenceEquals(activeMesh,state.Item1)){controlArmed=smoothBrushArmed=false;if(polygonRegion||regionExtractArmed){curvePicking=polygonRegion=regionExtractArmed=false;ResetSurfaceCurve();}}previewRevision++;ResetCleanGuides();wholeEditableMesh=null;wholeEditableRow=null;selected.Clear();repairSource=null;activeMesh=state.Item1;ScanReader.Colors.Clear();ScanReader.Colors.AddRange(state.Item2);Properties.Text=activeMesh.TriangleIndices.Count==0?activeMesh.Positions.Count.ToString("N0")+" points":(activeMesh.TriangleIndices.Count/3).ToString("N0")+" triangles";RefreshDisplay();Status.Text="Layer selected";}
  void AddLayerRow(string name,bool independent=false,bool editableSurface=false){
  if(!independent)foreach(var item in Layers.Items)if(item is DockPanel previous&&previous.Tag is not SavedCurveLayer&&previous.Children[0] is System.Windows.Controls.Primitives.ToggleButton oldEye)oldEye.IsChecked=false;
  var row=new DockPanel{LastChildFill=true,Margin=new Thickness(2),Tag=(activeMesh,ScanReader.Colors.ToArray())};
@@ -1420,7 +1408,7 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  eye.Checked+=(s,e)=>{glyph.Opacity=1;RefreshDisplay();};eye.Unchecked+=(s,e)=>{glyph.Opacity=.3;if(ReferenceEquals(Layers.SelectedItem,row)){previewRevision++;ResetCleanGuides();wholeEditableMesh=null;wholeEditableRow=null;selected.Clear();repairSource=null;}RefreshDisplay();};
  DockPanel.SetDock(eye,Dock.Left);row.Children.Add(eye);row.Children.Add(new TextBlock{Text=name,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis});if(editableSurface)editableSurfaceLayers.Add(row);Layers.Items.Add(row);SyncLayerSelection();RefreshDisplay();
  }
- void OpenScan(object s,RoutedEventArgs e){var d=new Microsoft.Win32.OpenFileDialog{Filter="Scan files (*.stl;*.obj;*.ply)|*.stl;*.obj;*.ply|STL|*.stl|OBJ|*.obj|PLY|*.ply"};if(d.ShowDialog()!=true)return;try{var mesh=ScanReader.Load(d.FileName); uint n=(uint)(mesh.TriangleIndices.Count/3); if(mesh.Positions.Count==0)throw new InvalidDataException("Scan contains no points.");mesh.Freeze();ClearClean();editHistory.Clear();ResetSurfaceCurve();activeMesh=mesh;displayMode="High Detail";ModePicker.SelectedIndex=0;var b=mesh.Bounds;var c=new Point3D(b.X+b.SizeX/2,b.Y+b.SizeY/2,b.Z+b.SizeZ/2);double size=Math.Max(1,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ)));baseAlignment=Matrix3D.Identity;orientation=Quaternion.Identity;scanLoaded=true;var mat=new DiffuseMaterial(scanBrush);var model=new GeometryModel3D(mesh,mat){BackMaterial=mat};model.Freeze();ResetViewDirections();for(int i=0;i<4;i++){var dir=directions[i];dir.Normalize();var up=ViewUp(i);var pos=scanCenter+dir*size*3;ports[i].Camera=i==0?new PerspectiveCamera(pos,scanCenter-pos,up,45):new OrthographicCamera(pos,scanCenter-pos,up,size*1.6*Math.Max(1,ports[i].ActualWidth/Math.Max(1,ports[i].ActualHeight)));ports[i].Children.Clear();ports[i].Children.Add(new ModelVisual3D{Content=new AmbientLight(Color.FromRgb(85,85,85))});foreach(var lightDir in new Vector3D[]{new(1,0,0),new(-1,0,0),new(0,1,0),new(0,-1,0),new(0,0,1),new(0,0,-1)}) ports[i].Children.Add(new ModelVisual3D{Content=new DirectionalLight(Color.FromRgb(105,105,105),lightDir)});scanVisuals[i]=new ModelVisual3D{Content=model};ports[i].Children.Add(scanVisuals[i]);}ClearSavedCurves();Layers.Items.Clear();editableSurfaceLayers.Clear();solidParts.Clear();cleanLayerNumber=0;repairLayerNumber=0;AddLayerRow(Path.GetFileName(d.FileName));Properties.Text=n==0?$"{mesh.Positions.Count:N0} points":$"{n:N0} triangles";upperLimbCandidate=false;anatomicalLateralSign=0;anatomicalWarning="";AutoAlign(mesh);ApplyOrientation();if(upperLimbCandidate)ResetHandCameras();else ResetBodyCameras();RefreshDisplay();UpdateGrids();Status.Text=string.IsNullOrEmpty(anatomicalWarning)?"Scan automatically aligned":anatomicalWarning;}catch(Exception ex){MessageBox.Show(ex.Message);}}
+ void OpenScan(object s,RoutedEventArgs e){var d=new Microsoft.Win32.OpenFileDialog{Filter="Scan files (*.stl;*.obj;*.ply)|*.stl;*.obj;*.ply|STL|*.stl|OBJ|*.obj|PLY|*.ply"};if(d.ShowDialog()!=true)return;try{var mesh=ScanReader.Load(d.FileName); uint n=(uint)(mesh.TriangleIndices.Count/3); if(mesh.Positions.Count==0)throw new InvalidDataException("Scan contains no points.");mesh.Freeze();ClearClean();editHistory.Clear();ResetSurfaceCurve();activeMesh=mesh;displayMode="High Detail";ModePicker.SelectedIndex=0;var b=mesh.Bounds;var c=new Point3D(b.X+b.SizeX/2,b.Y+b.SizeY/2,b.Z+b.SizeZ/2);double size=Math.Max(1,Math.Max(b.SizeX,Math.Max(b.SizeY,b.SizeZ)));baseAlignment=Matrix3D.Identity;orientation=Quaternion.Identity;scanLoaded=true;var mat=new DiffuseMaterial(scanBrush);var model=new GeometryModel3D(mesh,mat){BackMaterial=mat};model.Freeze();ResetViewDirections();for(int i=0;i<4;i++){var dir=directions[i];dir.Normalize();var up=ViewUp(i);var pos=scanCenter+dir*size*3;ports[i].Camera=i==0?new PerspectiveCamera(pos,scanCenter-pos,up,45):new OrthographicCamera(pos,scanCenter-pos,up,size*1.6*Math.Max(1,ports[i].ActualWidth/Math.Max(1,ports[i].ActualHeight)));ports[i].Children.Clear();ports[i].Children.Add(new ModelVisual3D{Content=new AmbientLight(Color.FromRgb(85,85,85))});foreach(var lightDir in new Vector3D[]{new(1,0,0),new(-1,0,0),new(0,1,0),new(0,-1,0),new(0,0,1),new(0,0,-1)}) ports[i].Children.Add(new ModelVisual3D{Content=new DirectionalLight(Color.FromRgb(105,105,105),lightDir)});scanVisuals[i]=new ModelVisual3D{Content=model};ports[i].Children.Add(scanVisuals[i]);}ClearSavedCurves();Layers.Items.Clear();editableSurfaceLayers.Clear();regionLayers.Clear();polygonRegion=curvePicking=regionExtractArmed=controlArmed=smoothBrushArmed=false;solidParts.Clear();cleanLayerNumber=0;repairLayerNumber=0;AddLayerRow(Path.GetFileName(d.FileName));Properties.Text=n==0?$"{mesh.Positions.Count:N0} points":$"{n:N0} triangles";upperLimbCandidate=false;anatomicalLateralSign=0;anatomicalWarning="";AutoAlign(mesh);ApplyOrientation();if(upperLimbCandidate)ResetHandCameras();else ResetBodyCameras();RefreshDisplay();UpdateGrids();Status.Text=string.IsNullOrEmpty(anatomicalWarning)?"Scan automatically aligned":anatomicalWarning;}catch(Exception ex){MessageBox.Show(ex.Message);}}
 void Theme(object s,RoutedEventArgs e){
 var item=(MenuItem)s;string name=(string)item.Header;
 var color=(Color)ColorConverter.ConvertFromString(name switch{"Cream"=>"#E8D9BF","White"=>"#F8F4EA","Gray"=>"#999DA5","Black"=>"#17191F","Blue"=>"#0053B3","Deep Blue"=>"#0053B3","Turquoise Blue"=>"#19B9D1","Pistachio Green"=>"#A9C66B","Olive Green"=>"#646B36","Purple"=>"#9562B7",_=>"#E8D9BF"});

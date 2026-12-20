@@ -17,6 +17,26 @@ internal static class ScanSurfaceProcessing {
   if(n==0)throw new InvalidOperationException("Empty neighborhood");
   return new Point3D(x/n,y/n,z/n);
  }
+ // Create an editable indexed mesh without imposing a reconstruction budget.
+ // Exact welds and duplicate/zero-area removal preserve the input's valid geometry.
+ internal static MeshGeometry3D PrepareEditableMesh(MeshGeometry3D source){
+  if(source.TriangleIndices.Count%3!=0)throw new InvalidOperationException("Invalid triangle indices.");
+  var result=new MeshGeometry3D();var lookup=new Dictionary<Point3D,int>();var seen=new HashSet<(int,int,int)>();
+  int Id(Point3D p){if(!lookup.TryGetValue(p,out int id)){id=result.Positions.Count;lookup.Add(p,id);result.Positions.Add(p);}return id;}
+  bool Finite(Point3D p)=>double.IsFinite(p.X)&&double.IsFinite(p.Y)&&double.IsFinite(p.Z);
+  var t=source.TriangleIndices;var points=source.Positions;
+  for(int i=0;i<t.Count;i+=3){
+   int a=t[i],b=t[i+1],c=t[i+2];if((uint)a>=(uint)points.Count||(uint)b>=(uint)points.Count||(uint)c>=(uint)points.Count)throw new InvalidOperationException("Triangle index out of range.");
+   var x=points[a];var y=points[b];var z=points[c];if(!Finite(x)||!Finite(y)||!Finite(z))throw new InvalidOperationException("Invalid scan coordinate.");
+   if(Vector3D.CrossProduct(y-x,z-x).LengthSquared<1e-20)continue;
+   a=Id(x);b=Id(y);c=Id(z);int lo=Math.Min(a,Math.Min(b,c)),hi=Math.Max(a,Math.Max(b,c));
+   if(!seen.Add((lo,a+b+c-lo-hi,hi)))continue;
+   result.TriangleIndices.Add(a);result.TriangleIndices.Add(b);result.TriangleIndices.Add(c);
+  }
+  if(result.TriangleIndices.Count==0)throw new InvalidOperationException("No valid scan triangles.");
+  var ps=new Point3D[result.Positions.Count];result.Positions.CopyTo(ps,0);var ts=new int[result.TriangleIndices.Count];result.TriangleIndices.CopyTo(ts,0);
+  foreach(var n in NurbsConnectivity.Normals(ps,ts))result.Normals.Add(n);result.Freeze();return result;
+ }
  // Work only on a private copy; preserve the original scan and its boundaries.
  internal static MeshGeometry3D WorkingMesh(MeshGeometry3D mesh,int target=50000,Action<int>? progress=null)
   =>TopologyDecimator.Reduce(mesh,target,progress);
