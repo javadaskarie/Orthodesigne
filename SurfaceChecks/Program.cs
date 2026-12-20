@@ -107,3 +107,51 @@ var error=ScanSurfaceProcessing.CheckFidelity(heavy,heavyDisplay);
 Check(heavyDisplay.TriangleIndices.Count>0&&heavyModel.Tiles.Count>0,"heavy scan generates editable NURBS geometry");
 Check(Math.Abs(heavy.Bounds.SizeX-heavyDisplay.Bounds.SizeX)+Math.Abs(heavy.Bounds.SizeY-heavyDisplay.Bounds.SizeY)+Math.Abs(heavy.Bounds.SizeZ-heavyDisplay.Bounds.SizeZ)<1e-6,"heavy scan output XYZ dimensions");
 Console.WriteLine("Heavy end-to-end: "+heavyModel.Tiles.Count+" patches, "+error.ToString("F4")+" mm sampled deviation, "+watch.Elapsed.TotalSeconds.ToString("F2")+" seconds");
+
+// Cross-patch smoothing should flatten geometric ripples, not just shading.
+const int wrinkleN=64;
+var wrinkle=new MeshGeometry3D();
+for(int y=0;y<=wrinkleN;y++)for(int x=0;x<=wrinkleN;x++){
+ double u=(double)x/wrinkleN,v=(double)y/wrinkleN;
+ wrinkle.Positions.Add(new Point3D(100*u,100*v,0.65*Math.Sin(u*34*Math.PI)*Math.Sin(v*30*Math.PI)*Math.Sin(Math.PI*u)*Math.Sin(Math.PI*v)));
+}
+for(int y=0;y<wrinkleN;y++)for(int x=0;x<wrinkleN;x++){
+ int i=y*(wrinkleN+1)+x;foreach(int k in new[]{i,i+1,i+wrinkleN+2,i,i+wrinkleN+2,i+wrinkleN+1})wrinkle.TriangleIndices.Add(k);
+}
+wrinkle.Freeze();
+var wrinkledModel=SubdNurbsConversion.Build(ScanSurfaceProcessing.BuildCage(wrinkle)).FitBounds(wrinkle.Bounds);
+var wrinkledDisplay=wrinkledModel.Display();
+static double Ripple(MeshGeometry3D m){
+ double sum=0;int n=0;foreach(var p in m.Positions)if(p.X>15&&p.X<85&&p.Y>15&&p.Y<85){sum+=p.Z*p.Z;n++;}
+ return Math.Sqrt(sum/n);
+}
+var fairWatch=System.Diagnostics.Stopwatch.StartNew();
+var fair=SurfaceFairing.Nurbs(wrinkledModel,wrinkledDisplay,85,2);
+double beforeRipple=Ripple(wrinkledDisplay),afterRipple=Ripple(fair.mesh);
+Console.WriteLine($"Wrinkle RMS before {beforeRipple:F4}, after {afterRipple:F4} mm");
+Check(afterRipple<beforeRipple*.8,"Smooth measurably reduces geometric wrinkles across patch seams");
+Check(fair.model.Tiles.Count==wrinkledModel.Tiles.Count&&fair.mesh.Positions.Count==wrinkledDisplay.Positions.Count,"Smooth retains editable NURBS and picking indices");
+Check(SeamAudit.Run(fair.model).Gap<1e-5,"smoothing keeps shared patch edges coincident");
+Check(Math.Abs(fair.mesh.Bounds.SizeX-wrinkledDisplay.Bounds.SizeX)+Math.Abs(fair.mesh.Bounds.SizeY-wrinkledDisplay.Bounds.SizeY)<1e-6,"Smooth preserves XY dimensions");
+Check(Topology(new NurbsConnectivity(fair.model,fair.mesh).ConnectedMesh())==Topology(new NurbsConnectivity(wrinkledModel,wrinkledDisplay).ConnectedMesh()),"Smooth preserves stitched topology and boundary");
+double maxMoved=0;int seed=0;double best=double.MaxValue;
+for(int i=0;i<wrinkledDisplay.Positions.Count;i++){
+ maxMoved=Math.Max(maxMoved,(fair.mesh.Positions[i]-wrinkledDisplay.Positions[i]).Length);
+ var p=wrinkledDisplay.Positions[i];double d=(p-new Point3D(50,50,0)).LengthSquared;if(d<best){best=d;seed=i;}
+}
+Check(maxMoved>0.02&&maxMoved<=2.00001,"Smooth actually moves geometry within the correction limit");
+var brushed=SurfaceFairing.Nurbs(wrinkledModel,wrinkledDisplay,85,2,false,new[]{seed},10);
+double localMoved=0,farMoved=0;
+for(int i=0;i<wrinkledDisplay.Positions.Count;i++){
+ double d=(brushed.mesh.Positions[i]-wrinkledDisplay.Positions[i]).Length;
+ if((wrinkledDisplay.Positions[i]-wrinkledDisplay.Positions[seed]).Length>11)farMoved=Math.Max(farMoved,d);
+ else localMoved=Math.Max(localMoved,d);
+}
+Check(localMoved>.01&&farMoved<1e-5,"Smooth Brush is geodesically local, including across patch seams");
+Console.WriteLine($"Fairing tests {fairWatch.Elapsed.TotalSeconds:F2}s");
+var rebuild=SurfaceRebuilder.Rebuild(fair.mesh,fair.model,.5);
+Check(rebuild.Mesh.TriangleIndices.Count>0&&rebuild.Model.Tiles.Count>0&&rebuild.Deviation<=1,"Rebuild smoothed NURBS successfully");
+Check(Math.Abs(rebuild.Mesh.Bounds.SizeX-fair.mesh.Bounds.SizeX)+Math.Abs(rebuild.Mesh.Bounds.SizeY-fair.mesh.Bounds.SizeY)+Math.Abs(rebuild.Mesh.Bounds.SizeZ-fair.mesh.Bounds.SizeZ)<1e-6,"Rebuild preserves selected surface XYZ");
+Console.WriteLine($"Rebuilt {rebuild.Model.Tiles.Count:N0} patches | maximum {rebuild.Deviation:F4} mm | retained density {rebuild.RetainedDensity}");
+var movedAfterFair=fair.model.Move(0,new Vector3D(0,0,.1));
+Check(movedAfterFair.Control(0)!=fair.model.Control(0)&&movedAfterFair.Display().Positions.Count==fair.mesh.Positions.Count,"NURBS controls remain editable after smoothing");

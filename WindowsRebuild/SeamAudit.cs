@@ -37,6 +37,7 @@ internal sealed class SeamAudit {
   var edges=new Dictionary<(int,int),(int f,int e,int start)>();
   for(int f=0;f<model.Faces.Count;f++)for(int e=0;e<4;e++){
    int a=model.Faces[f][e],b=model.Faces[f][(e+1)%4];
+   if(a==b)continue; // a collapsed patch edge is not a shared geometric seam
    var key=a<b?(a,b):(b,a);
    if(!edges.TryGetValue(key,out var other)){edges.Add(key,(f,e,a));continue;}
    report.Seams++;
@@ -59,3 +60,4 @@ internal sealed class SeamAudit {
   return report;
  }
 }
+

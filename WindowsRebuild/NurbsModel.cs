@@ -7,16 +7,7 @@ namespace OrthoDesign;
 // tile has 16 samples in U-major order. Topology, not proximity, links seams.
 internal sealed record NurbsModel(List<NurbsSurface> Tiles,List<int[]> Faces,bool Reconciled){
  internal Point3D Control(int id)=>Tiles[id/16].GetControlPoint(id%16/4,id%4);
- internal MeshGeometry3D Display(){
-  var m=new MeshGeometry3D();
-  foreach(var patch in Tiles){
-   var tile=patch.Tessellate(3,3);
-   int start=m.Positions.Count;
-   foreach(var p in tile.Positions)m.Positions.Add(p);
-   foreach(int i in tile.TriangleIndices)m.TriangleIndices.Add(start+i);
-  }
-  m.Freeze();return m;
- }
+ internal MeshGeometry3D Display()=>new NurbsConnectivity(this).DisplayMesh();
  internal NurbsModel Map(Func<Point3D,Point3D> transform){
   var tiles=new List<NurbsSurface>(Tiles.Count);
   var p=new Point3D[4,4];var w=new double[4,4];
@@ -47,20 +38,13 @@ internal sealed record NurbsModel(List<NurbsSurface> Tiles,List<int[]> Faces,boo
   var updated=new List<NurbsSurface>(Tiles);
   int f=id/16,u=id%16/4,v=id%4;
   var target=Control(id)+delta;
-  updated[f]=Tiles[f].WithControlPoint(u,v,target);
-  for(int e=0;e<4;e++)for(int k=0;k<4;k++){
-   if(PatchContinuity.Index(e,k,0)!=(u,v))continue;
-   int a=Faces[f][e],b=Faces[f][(e+1)%4];
-   for(int g=0;g<Faces.Count;g++){
-    if(g==f)continue;
-    for(int h=0;h<4;h++){
-     int c=Faces[g][h],d=Faces[g][(h+1)%4];
-     int s=k==0&&a==c?0:k==3&&b==c?0:a==c&&b==d?k:a==d&&b==c?3-k:-1;
-     if(s<0)continue;
-     var (i,j)=PatchContinuity.Index(h,s,0);
-     updated[g]=updated[g].WithControlPoint(i,j,target);
-    }
-   }
+  var key=NurbsConnectivity.BoundaryKey(Faces[f],u,v);
+  if(!key.HasValue){updated[f]=Tiles[f].WithControlPoint(u,v,target);return this with {Tiles=updated,Reconciled=false};}
+  for(int g=0;g<Faces.Count;g++){
+   var tile=updated[g];
+   for(int a=0;a<4;a++)for(int b=0;b<4;b++)
+    if(NurbsConnectivity.BoundaryKey(Faces[g],a,b)==key)tile=tile.WithControlPoint(a,b,target);
+   updated[g]=tile;
   }
   return this with {Tiles=updated,Reconciled=false};
  }
