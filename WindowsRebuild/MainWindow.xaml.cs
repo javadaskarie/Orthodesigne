@@ -219,57 +219,6 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  }
  Raised(nav);Raised(toggle);Raised(repairButton);repairButton.Click+=(o,e)=>{if(repairButton.IsChecked==true)ShowTool(repairTab);else tabs.SelectedIndex=0;};tabs.SelectionChanged+=(o,e)=>{if(e.Source==tabs)repairButton.IsChecked=tabs.SelectedItem==repairTab;};repairPanel.Children.Add(new TextBlock{Text="Brush diameter (px)"});var repairSlider=new Slider{Minimum=5,Maximum=300,Value=80};repairPanel.Children.Add(repairSlider);repairSlider.ValueChanged+=(o,e)=>repairSize=e.NewValue;var applyRepair=new Button{Content="Apply repair"};repairPanel.Children.Add(applyRepair);applyRepair.Click+=(o,e)=>ApplyRepair();var cancelRepair=new Button{Content="Cancel preview"};repairPanel.Children.Add(cancelRepair);cancelRepair.Click+=(o,e)=>CancelRepair();row.Children.Add(nav);row.Children.Add(toggle);row.Children.Add(repairButton);left.Children.Insert(0,row);void Navigate(){Activate(false);tabs.SelectedIndex=0;ResetCleanGuides();Cursor=System.Windows.Input.Cursors.Arrow;}nav.Click+=(o,e)=>Navigate();PreviewKeyDown+=(o,e)=>{if(e.Key==System.Windows.Input.Key.Escape){Navigate();e.Handled=true;}};
  row.Children.Remove(repairButton);
- var surfaceIcon=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center};
- var surfaceGlyph=new System.Windows.Shapes.Path{Width=19,Height=12,Stretch=Stretch.Uniform,StrokeThickness=1,Data=Geometry.Parse("M 0,4 Q 10,-2 20,4 L 17,13 Q 8,8 0,13 Z M 0,4 L 9,6 L 0,13 M 9,6 L 20,4 M 9,6 L 17,13 M 9,6 L 10,10")};
- surfaceGlyph.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,"ChromeText");surfaceIcon.Children.Add(surfaceGlyph);
- surfaceIcon.Children.Add(new TextBlock{Text="Editable\nSurface",FontSize=8,LineHeight=9,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,TextAlignment=TextAlignment.Center});
- var editableButton=new System.Windows.Controls.Primitives.ToggleButton{Content=surfaceIcon,Width=38,Height=38,Padding=new Thickness(0),ToolTip="Editable Surface"};Raised(editableButton);row.Children.Add(editableButton);
- var surfacePanel=new StackPanel{Margin=new Thickness(4)};
- var surfaceTab=new TabItem{Header="Editable Surface",Content=new ScrollViewer{Content=surfacePanel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},Visibility=Visibility.Collapsed};tabs.Items.Add(surfaceTab);
- var surfaceHelp=new TextBlock{Text="Click a visible scan in any view, or select its layer.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(2,4,2,6)};surfacePanel.Children.Add(surfaceHelp);
- string savedCleanTool=cleanTool;bool savedThrough=selectThrough;
- void SurfaceMode(bool region){
- if(creatingEditableSurface)return;
- ClearClean();curvePicking=false;polygonRegion=false;ResetSurfaceCurve();editableRegionMode=region;repairMode=false;
- if(region){cleanTool="Box Select";selectThrough=false;}else{cleanTool=savedCleanTool;selectThrough=savedThrough;}
- Activate(region);toggle.IsChecked=false;
- surfaceHelp.Text=region?"Drag a rectangle in any view to select visible scan vertices. Right mouse navigates.":"Select Entire Scan or click the visible scan; green preview means selected. Then click Create Surface.";
- Status.Text=region?"Editable Surface: select region":"Editable Surface: select entire scan";
- }
- void OpenEditable(){if(tabs.SelectedItem!=surfaceTab)ShowTool(surfaceTab);else editableButton.IsChecked=true;}
- tabs.SelectionChanged+=(o,e)=>{if(e.Source!=tabs)return;
- if(tabs.SelectedItem==surfaceTab){editableButton.IsChecked=true;if(!editableWorkspace){savedCleanTool=cleanTool;savedThrough=selectThrough;editableWorkspace=true;SurfaceMode(false);}}
- else{editableButton.IsChecked=false;surfaceTab.Visibility=Visibility.Collapsed;if(editableWorkspace){CancelSurfaceTool();if(comparingSurface)RefreshDisplay();editableWorkspace=false;editableRegionMode=false;polygonRegion=false;curvePicking=false;ResetSurfaceCurve();cleanTool=savedCleanTool;selectThrough=savedThrough;ClearClean();}}
- };
- editableButton.Click+=(o,e)=>{if(tabs.SelectedItem==surfaceTab)Navigate();else OpenEditable();};
- void SurfaceAction(string name,Action action){var button=new Button{Content=name,Margin=new Thickness(1,2,1,2),Padding=new Thickness(3)};button.Click+=(o,e)=>{
- if(creatingEditableSurface){Status.Text="Surface creation is running; please wait";return;}
- if(name!="Create Region Surface"&&name!="Clear Boundary")CancelSurfaceTool();
- if(comparingSurface&&name!="Surface Comparison")RefreshDisplay();
- if(name=="Smooth Brush"||name=="Insert Points"||name=="Shape Surface"||name=="Raise / Lower")SurfaceMode(false);
- if(activeMesh!=null&&VersionOf(activeMesh).Nurbs!=null&&(name=="Smooth Brush"||name=="Smart Smooth - Auto Smooth"||name=="Rebuild Surface"))
-  surfaceHelp.Text="This tool preserves editable NURBS. Undo restores the previous surface.";
- else if(name=="Insert Points")surfaceHelp.Text="Click the rebuilt surface; right drag to orbit. Double-click to close. Then create a region surface.";
- else if(name=="Shape Surface")surfaceHelp.Text="Drag a control or Shift+click for signed XYZ displacement (mm).";
- action();
- };surfacePanel.Children.Add(button);}
- SurfaceAction("Select Entire Scan",()=>{SurfaceMode(false);SelectWholeEditableScan();});
- SurfaceAction("Create Surface",()=>CreateEditableSurface());
- SurfaceAction("Smart Smooth - Auto Smooth",()=>ApplyAutoSurfaceSmooth());
- SurfaceAction("Smooth Brush",ConfigureSmoothBrush);
- SurfaceAction("Align to Origin",AlignEditable);
- SurfaceAction("Surface Comparison",CompareEditable);
- SurfaceAction("Rebuild Surface",RebuildEditableSurface);
- SurfaceAction("Shape Surface",ArmControl);
- SurfaceAction("Raise / Lower",ArmReliefBrush);
- SurfaceAction("Insert Points",ArmBoundary);
- SurfaceAction("Clear Boundary",()=>{ResetSurfaceCurve();regionExtractArmed=false;curvePicking=polygonRegion;Status.Text="Boundary cleared; click to start again";});
- SurfaceAction("Create Region Surface",ArmRegionExtraction);
- SurfaceAction("Offset Surface",OffsetRegion);
-
-
-
-
  var tools=new ComboBox();foreach(var name in new[]{"Select","Box Select","Brush","Line Cut","Circle","Ellipse","Diamond","Polygon","Lasso"})tools.Items.Add(name);tools.SelectedIndex=0;panel.Children.Add(tools);
  var diameterPanel=new StackPanel{Visibility=Visibility.Collapsed};panel.Children.Add(diameterPanel);var diameterLabel=new TextBlock();diameterPanel.Children.Add(diameterLabel);var slider=new Slider{Minimum=0,Maximum=100,Value=20,TickFrequency=1,IsSnapToTickEnabled=true};diameterPanel.Children.Add(slider);slider.ValueChanged+=(o,e)=>{if(cleanTool=="Brush")brushSize=e.NewValue;else if(cleanTool=="Circle")circleSize=e.NewValue;else if(cleanTool=="Ellipse")ellipseSize=e.NewValue;diameterLabel.Text=(cleanTool=="Ellipse"?"Width: ":"Diameter: ")+e.NewValue.ToString("F0")+" px";};
  var submenus=new System.Collections.Generic.Dictionary<string,StackPanel>();var checks=new System.Collections.Generic.Dictionary<string,CheckBox>();foreach(string name in tools.Items){var sub=new StackPanel{Visibility=name==cleanTool?Visibility.Visible:Visibility.Collapsed};var check=new CheckBox{Content="Select Through",IsChecked=true,Visibility=name=="Select"?Visibility.Collapsed:Visibility.Visible};sub.Children.Add(check);if(name=="Select")sub.Children.Add(new TextBlock{Text="Click one disconnected piece; Delete or Enter removes the red selection.",TextWrapping=TextWrapping.Wrap});panel.Children.Add(sub);submenus[name]=sub;checks[name]=check;check.Checked+=(o,e)=>{if(cleanTool==name){selectThrough=true;ClearClean();}};check.Unchecked+=(o,e)=>{if(cleanTool==name){selectThrough=false;ClearClean();}};}
@@ -281,12 +230,12 @@ var model=new GeometryModel3D(geometry,mat){BackMaterial=mat};model.Freeze();var
  foreach(string name in tools.Items)command[name]=()=>{ShowTool(tab);Activate(true);tools.SelectedItem=name;};
  foreach(string mode in new[]{"High Detail","Shaded","Mesh","Rendered","Point Cloud","Original Scan Color"})command[mode]=()=>ModePicker.SelectedItem=mode;
 
- command["Flip Superior / Inferior"]=FlipBodySuperior;command["Align Scan"]=RecenterCurrent;command["Align Spine"]=()=>RecenterCurrent(true);command["Align Head and Neck"]=()=>RecenterCurrent(true);command["Align Hand"]=()=>RecenterCurrent(false,true);command["Flip Fingers"]=()=>CorrectHandAlignment(0);command["Flip Palm"]=()=>CorrectHandAlignment(1);command["Swap Thumb Side"]=()=>CorrectHandAlignment(2);command["Move"]=MoveLayerByAxis;command["Editable Surface"]=OpenEditable;command["Select Area"]=()=>{ShowTool(tab);tools.SelectedItem="Box Select";};
+ command["Flip Superior / Inferior"]=FlipBodySuperior;command["Align Scan"]=RecenterCurrent;command["Align Spine"]=()=>RecenterCurrent(true);command["Align Head and Neck"]=()=>RecenterCurrent(true);command["Align Hand"]=()=>RecenterCurrent(false,true);command["Flip Fingers"]=()=>CorrectHandAlignment(0);command["Flip Palm"]=()=>CorrectHandAlignment(1);command["Swap Thumb Side"]=()=>CorrectHandAlignment(2);command["Move"]=MoveLayerByAxis;command["Select Area"]=()=>{ShowTool(tab);tools.SelectedItem="Box Select";};
  foreach(UIElement child in root.Children)if(child is Menu menu){foreach(var item in menu.Items)if(item is MenuItem toolsMenu&&Equals(toolsMenu.Header,"Tools")){toolsMenu.Items.Clear();void Add(ItemCollection target,string name,Action action){var entry=new MenuItem{Header=name};entry.Click+=(o,e)=>action();target.Add(entry);}
  void Group(string name,Action open,Action<ItemCollection> children){var entry=new MenuItem{Header=name};Add(entry.Items,"Open tool",open);children(entry.Items);toolsMenu.Items.Add(entry);}
  Add(toolsMenu.Items,"Open Scan",command["Open Scan"]);Add(toolsMenu.Items,"Select",Navigate);Add(toolsMenu.Items,"Move selected object (XYZ)",MoveLayerByAxis);
  Group("Clean Scan",command["Clean Scan"],items=>{foreach(string name in tools.Items)Add(items,name,command[name]);Add(items,"Clear Selection",DeleteClean);});
- Add(toolsMenu.Items,"Editable Surface",command["Editable Surface"]);
+
  Group("Alignment",RecenterCurrent,items=>{Add(items,"Align Scan",command["Align Scan"]);Add(items,"Flip Superior / Inferior",FlipBodySuperior);Add(items,"Align Spine",command["Align Spine"]);Add(items,"Align Head and Neck",command["Align Head and Neck"]);Add(items,"Align Hand",command["Align Hand"]);Add(items,"Flip Fingers",command["Flip Fingers"]);Add(items,"Flip Palm",command["Flip Palm"]);Add(items,"Swap Thumb Side",command["Swap Thumb Side"]);});
  Group("Display",()=>{},items=>{foreach(string mode in new[]{"High Detail","Shaded","Mesh","Rendered","Point Cloud","Original Scan Color"})Add(items,mode,command[mode]);});break;}break;}
  for(int idx=0;idx<root.Children.Count;idx++)if(root.Children[idx] is TextBox old){
