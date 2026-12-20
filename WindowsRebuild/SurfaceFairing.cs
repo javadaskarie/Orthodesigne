@@ -131,6 +131,16 @@ internal static class SurfaceFairing {
   var updated=connection.ApplyDisplacements(model,smoothed);
   return (updated,updated.Display());
  }
+ // Signed relief in millimeters, propagated geodesically over stitched patch samples.
+ // Unlike smoothing, relief intentionally changes local dimensions. Seams share displacements.
+ internal static (NurbsModel model,MeshGeometry3D mesh) Displace(NurbsModel model,MeshGeometry3D display,IEnumerable<int> displaySeeds,double radius,double millimeters){
+  if(!double.IsFinite(millimeters)||Math.Abs(millimeters)<1e-10)throw new ArgumentException("Enter a nonzero signed displacement.");
+  var connection=new NurbsConnectivity(model,display);var graph=new Graph(connection.Points,connection.Triangles);
+  var seeds=new List<int>();foreach(int i in displaySeeds)if((uint)i<(uint)connection.DisplayToNode.Length)seeds.Add(connection.DisplayToNode[i]);
+  var weight=graph.Influence(seeds,radius);var normals=NurbsConnectivity.Normals(connection.Points,connection.Triangles);
+  var moved=(Point3D[])connection.Points.Clone();for(int i=0;i<moved.Length;i++)moved[i]+=normals[i]*(millimeters*weight[i]);
+  var output=connection.ApplyDisplacements(model,moved);return (output,output.Display());
+ }
  // Mesh-only legacy surface: topology is already indexed; keep vertex IDs.
  internal static MeshGeometry3D Mesh(MeshGeometry3D mesh,double strength,double maximum,bool raisedOnly=false,IEnumerable<int>? seeds=null,double radius=0){
   var p=new Point3D[mesh.Positions.Count];mesh.Positions.CopyTo(p,0);var t=new int[mesh.TriangleIndices.Count];mesh.TriangleIndices.CopyTo(t,0);

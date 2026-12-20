@@ -40,6 +40,19 @@ public partial class MainWindow {
   var geometry=new GeometryModel3D(lines,material){BackMaterial=material};geometry.Freeze();return geometry;
  });
 
+ bool reliefBrushArmed;
+ double reliefMillimeters;
+ void ArmReliefBrush(){
+  if(activeMesh==null||VersionOf(activeMesh).Nurbs==null){Status.Text="Rebuild the editable surface first.";return;}
+  var dialog=new Window{Title="Raise / Lower",Owner=this,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+  var panel=new StackPanel{Margin=new Thickness(14)};dialog.Content=panel;
+  panel.Children.Add(new TextBlock{Text="Brush radius (mm)"});var radius=new TextBox{Text=brushRadius.ToString(),MinWidth=160};panel.Children.Add(radius);
+  panel.Children.Add(new TextBlock{Text="Signed normal displacement (mm)"});var amount=new TextBox{Text=""};panel.Children.Add(amount);
+  panel.Children.Add(new TextBlock{Text="Positive raises along surface normals; negative lowers. Smooth falloff toward the brush edge.",TextWrapping=TextWrapping.Wrap,MaxWidth=280,Margin=new Thickness(0,6,0,6)});
+  var apply=new Button{Content="Start brush",IsDefault=true};panel.Children.Add(apply);double r=0,mm=0;
+  apply.Click+=(o,e)=>{if(double.TryParse(radius.Text,out r)&&double.IsFinite(r)&&r>0&&double.TryParse(amount.Text,out mm)&&double.IsFinite(mm)&&Math.Abs(mm)>1e-8)dialog.DialogResult=true;else Status.Text="Enter a positive radius and nonzero signed displacement.";};
+  if(dialog.ShowDialog()!=true)return;brushRadius=r;reliefMillimeters=mm;reliefBrushArmed=smoothBrushArmed=true;SurfaceDetail();Status.Text="Raise / Lower | drag or click the surface; Esc exits";
+ }
  void ArmBoundary(){
   if(activeMesh==null||VersionOf(activeMesh).Nurbs==null){Status.Text="Rebuild the editable surface first.";return;}
   if(Layers.SelectedItem is not DockPanel row||row.Children[0] is not ToggleButton eye||eye.IsChecked!=true){Status.Text="Select a visible rebuilt surface.";return;}

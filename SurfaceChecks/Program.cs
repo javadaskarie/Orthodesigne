@@ -167,3 +167,7 @@ var patch=paths.ExtractAt(new[]{6,7,12,11,6},flatRegion.Positions[6]+((flatRegio
 Check(patch.TriangleIndices.Count==6,"Closed internal boundary extracts only selected cell");
 var offsetPatch=SurfaceGeometry.Offset(patch,2);
 for(int i=0;i<patch.Positions.Count;i++)Check(Math.Abs((offsetPatch.Positions[i]-patch.Positions[i]).Length-2)<1e-8,"Region offset distance in millimeters");
+
+var relief=SurfaceFairing.Displace(fair.model,fair.mesh,new[]{seed},10,-.25);
+Check(Math.Abs((relief.mesh.Positions[seed]-fair.mesh.Positions[seed]).Length-.25)<1e-6,"Signed local relief changes actual geometry by requested millimeters");
+Check(SeamAudit.Run(relief.model).Gap<1e-5,"Relief preserves shared patch edges");

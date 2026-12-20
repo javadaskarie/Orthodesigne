@@ -18,7 +18,7 @@ internal static class SurfaceRebuilder {
   int ceiling=Math.Min(count,120000);
   while(true){
    progress?.Invoke($"Rebuild: preparing {target:N0} working triangles");
-   var working=ScanSurfaceProcessing.WorkingMesh(reference,target,n=>progress?.Invoke($"Rebuild: simplifying | {n:N0} triangles"));
+   var working=ScanSurfaceProcessing.WorkingMesh(reference,Math.Max(4,target),n=>progress?.Invoke($"Rebuild: simplifying | {n:N0} triangles"));
    if(working.TriangleIndices.Count/3>120000)break;
    try{
     progress?.Invoke("Rebuild: fitting editable NURBS");
